@@ -4,3 +4,8 @@
 .env
 *.log
 .DS_Store
+
+# Android release signing secrets
+release/
+android/key.properties
+*.jks

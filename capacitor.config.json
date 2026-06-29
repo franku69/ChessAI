@@ -1,0 +1,8 @@
+﻿{
+  "appId": "com.franku69.chessai",
+  "appName": "ChessAI",
+  "webDir": "public",
+  "server": {
+    "androidScheme": "https"
+  }
+}

@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ChessAI</string>
+    <string name="title_activity_main">ChessAI</string>
+    <string name="package_name">com.franku69.chessai</string>
+    <string name="custom_url_scheme">com.franku69.chessai</string>
+</resources>
