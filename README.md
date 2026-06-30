@@ -362,3 +362,14 @@ Then open:
 ```text
 http://localhost:8080
 ```
+
+## Open Source Notice
+
+This project uses Stockfish, an open-source chess engine licensed under the GNU General Public License version 3 (GPLv3).
+
+Stockfish is used as the local chess AI engine. This project is not affiliated with or endorsed by the official Stockfish project.
+
+Stockfish source code: https://github.com/official-stockfish/Stockfish
+
+GPLv3 license text is included in `LICENSES/GPL-3.0.txt`.
+
