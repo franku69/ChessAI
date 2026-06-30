@@ -1,0 +1,4385 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta data-name="CHESSAI_CSP_PLAYSTORE" http-equiv="Content-Security-Policy" content="
+default-src 'self' data: blob:;
+script-src 'self' 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval' blob:;
+style-src 'self' 'unsafe-inline';
+img-src 'self' data: blob:;
+font-src 'self' data:;
+connect-src 'self' capacitor://localhost https://localhost http://localhost;
+worker-src 'self' blob:;
+media-src 'self' data: blob:;
+object-src 'none';
+base-uri 'self';
+form-action 'none';
+">
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+    <title>Chess God - Multi Session</title>
+    <style>
+        :root {
+            --primary: #c9a66b;
+            --danger: #ff4d4d;
+            --warning: #ffcc00;
+            --bg: #0a0a0a;
+            --glass: rgba(255, 255, 255, 0.07);
+            --glass-border: rgba(255, 255, 255, 0.15);
+            --board-dark: #1a1a1a;
+            --board-light: #222222;
+        }
+
+        body { 
+            margin: 0; 
+            overflow: hidden; 
+            background-color: var(--bg); 
+            font-family: 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; 
+            color: white;
+            touch-action: none;
+        }
+
+        /* Splash Screen Styles */
+        #splash-screen {
+            position: fixed;
+            inset: 0;
+            background-color: #050505;
+            z-index: 1000;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            transition: opacity 1s ease-out;
+            overflow: hidden;
+        }
+
+        #splash-bg {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            grid-template-columns: repeat(8, 1fr);
+            /* Remove grid-template-rows: repeat(8, 1fr) to let squares define the height */
+            opacity: 0.1;
+            z-index: -1;
+            overflow: hidden; /* Prevents overflow if squares exceed screen height */
+        }
+
+        .bg-square {
+            width: 100%;
+            aspect-ratio: 1 / 1; /* This ensures the height always matches the width */
+        }
+        .bg-square.dark { background-color: #111; }
+        .bg-square.light { background-color: #333; }
+
+        #splash-content {
+            text-align: center;
+            animation: fadeIn 1.5s ease-out;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            z-index: 10;
+        }
+
+        #splash-image {
+            width: min(320px, 80vw);
+            height: auto;
+            margin-bottom: 2rem;
+            filter: drop-shadow(0 0 20px rgba(201, 166, 107, 0.3));
+            border-radius: 15px;
+        }
+
+        .initializing-text {
+            margin-top: 1.5rem;
+            font-size: 0.75rem;
+            letter-spacing: 0.25rem;
+            color: var(--primary);
+            font-weight: 500;
+            text-transform: uppercase;
+        }
+
+        .loader {
+            width: 40px;
+            height: 40px;
+            border: 3px solid rgba(201, 166, 107, 0.1);
+            border-top-color: var(--primary);
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        .modal-overlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.20);
+            z-index: 2000;
+            justify-content: center;
+            align-items: center;
+            /* backdrop-filter: blur(12px); */
+            padding: 20px;
+        }
+
+        .modal-box {
+            background: rgba(0,0,0,0.4);
+            border: 1px solid var(--glass-border);
+            padding: 30px;
+            border-radius: 20px;
+            max-width: 420px;
+            width: 100%;
+            text-align: center;
+            /* box-shadow: 0 25px 60px rgba(0,0,0,0.6); */
+            animation: modalPop 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        @keyframes modalPop {
+            from { transform: scale(0.85); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        .modal-box h2 { margin-top: 0; letter-spacing: 2px; font-size: 1.4rem; color: var(--primary); }
+        .modal-box p { color: #aaa; margin-bottom: 25px; font-size: 0.9rem; line-height: 1.6; }
+        
+        .close-btn {
+            background: var(--glass);
+            color: white;
+            border: 1px solid var(--glass-border);
+            padding: 12px 35px;
+            border-radius: 8px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: all 0.2s;
+            letter-spacing: 1px;
+            width: 100%;
+        }
+        .close-btn:hover { background: rgba(255,255,255,0.1); border-color: white; }
+
+        #game-ui {
+            position: absolute;
+            inset: 0;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        #header-controls {
+            position: absolute;
+            top: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 10px;
+            pointer-events: auto;
+            width: 90%;
+            max-width: 280px;
+        }
+
+        #turn-indicator {
+            background: rgba(0, 0, 0, 0.85);
+            backdrop-filter: blur(15px);
+            border: 1px solid var(--glass-border);
+            padding: 12px 15px;
+            border-radius: 30px;
+            font-size: 0.8rem;
+            font-weight: 700;
+            letter-spacing: 0.1rem;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+            text-align: center;
+            width: 80%;
+            box-sizing: border-box;
+            transition: all 0.3s ease;
+        }
+
+        .turn-w { color: white; border-bottom: 3px solid white !important; }
+        .turn-b { color: var(--primary); border-bottom: 3px solid var(--primary) !important; }
+        .check-alert { color: var(--danger) !important; border-bottom: 3px solid var(--danger) !important; animation: pulse 1s infinite; }
+
+        #reset-btn {
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            color: white;
+            padding: 8px 18px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-size: 0.65rem;
+            text-transform: uppercase;
+            letter-spacing: 1.5px;
+            transition: all 0.2s;
+            backdrop-filter: blur(5px);
+        }
+        #reset-btn:hover { background: rgba(255,255,255,0.15); border-color: white; }
+
+        #info-trigger {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            pointer-events: auto;
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            color: white;
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            cursor: pointer;
+            font-size: 1rem;
+            font-weight: bold;
+            backdrop-filter: blur(10px);
+            transition: all 0.2s;
+        }
+
+        #controls-hint {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: rgba(255,255,255,0.3);
+            font-size: 0.6rem;
+            text-transform: uppercase;
+            letter-spacing: 2px;
+            text-align: center;
+            width: 80%;
+        }
+
+        .credits-grid {
+            text-align: left;
+            display: grid;
+            grid-template-columns: 80px 1fr;
+            gap: 10px;
+            font-size: 0.75rem;
+            max-height: 200px;
+            overflow-y: auto;
+            padding: 15px;
+            background: rgba(0,0,0,0.3);
+            border-radius: 12px;
+        }
+        .credits-grid b { color: var(--primary); font-weight: 600; text-transform: uppercase; font-size: 0.65rem; }
+
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        @keyframes pulse { 0% { transform: scale(1); } 50% { transform: scale(1.02); } 100% { transform: scale(1); } }
+
+        @media (max-width: 500px) {
+            #info-trigger { top: auto; bottom: 20px; right: 20px; }
+            #controls-hint { bottom: 70px; }
+        }
+    
+        #difficulty-panel {
+            width: 80%;
+            max-width: 240px;
+            background: rgba(0, 0, 0, 0.72);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            padding: 8px 10px;
+            box-sizing: border-box;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.35);
+        }
+
+        #difficulty-title {
+            color: var(--primary);
+            font-size: 0.55rem;
+            font-weight: 800;
+            letter-spacing: 0.16rem;
+            margin-bottom: 5px;
+        }
+
+        #difficulty-select {
+            width: 100%;
+            background: rgba(255,255,255,0.08);
+            color: white;
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 10px;
+            padding: 8px 10px;
+            font-weight: 800;
+            letter-spacing: 0.08rem;
+            text-transform: uppercase;
+            outline: none;
+        }
+
+        #difficulty-select option {
+            color: black;
+            background: white;
+        }
+
+        #difficulty-badge {
+            margin-top: 6px;
+            color: #aaa;
+            font-size: 0.58rem;
+            font-weight: 700;
+            letter-spacing: 0.12rem;
+        }
+
+        #trainer-tools {
+            width: 90%;
+            max-width: 280px;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            pointer-events: auto;
+        }
+
+        #coach-card, #theme-panel {
+            background: rgba(0, 0, 0, 0.78);
+            border: 1px solid var(--glass-border);
+            border-radius: 16px;
+            padding: 10px 12px;
+            box-sizing: border-box;
+            text-align: center;
+            box-shadow: 0 10px 25px rgba(0,0,0,0.35);
+            backdrop-filter: blur(10px);
+        }
+
+        #coach-label, #theme-title {
+            color: var(--primary);
+            font-size: 0.52rem;
+            font-weight: 900;
+            letter-spacing: 0.16rem;
+            margin-bottom: 5px;
+        }
+
+        #coach-title {
+            font-size: 0.78rem;
+            font-weight: 900;
+            letter-spacing: 0.08rem;
+            text-transform: uppercase;
+            color: white;
+        }
+
+        #coach-message {
+            color: #bdbdbd;
+            font-size: 0.67rem;
+            line-height: 1.35;
+            margin-top: 5px;
+        }
+
+        #coach-best {
+            color: var(--warning);
+            font-size: 0.62rem;
+            font-weight: 800;
+            margin-top: 5px;
+            letter-spacing: 0.05rem;
+        }
+
+        #coach-card.best { border-color: #7cff9b; }
+        #coach-card.good { border-color: var(--primary); }
+        #coach-card.mistake { border-color: var(--warning); }
+        #coach-card.blunder { border-color: var(--danger); }
+
+        #theme-select {
+            width: 100%;
+            background: rgba(255,255,255,0.08);
+            color: white;
+            border: 1px solid rgba(255,255,255,0.2);
+            border-radius: 10px;
+            padding: 7px 10px;
+            font-weight: 800;
+            letter-spacing: 0.05rem;
+            outline: none;
+        }
+
+        #theme-select option {
+            color: black;
+            background: white;
+        }
+
+        #quick-actions {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        #quick-actions button {
+            background: var(--glass);
+            border: 1px solid var(--glass-border);
+            color: white;
+            padding: 8px 10px;
+            border-radius: 12px;
+            cursor: pointer;
+            font-size: 0.62rem;
+            text-transform: uppercase;
+            letter-spacing: 1.2px;
+            font-weight: 900;
+        }
+
+        #mini-stats {
+            background: rgba(0,0,0,0.55);
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+            padding: 7px;
+            font-size: 0.6rem;
+            color: #aaa;
+            text-align: center;
+            letter-spacing: 0.08rem;
+        }
+
+        .review-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            margin: 15px 0;
+        }
+
+        .review-tile {
+            background: rgba(255,255,255,0.07);
+            border: 1px solid var(--glass-border);
+            border-radius: 12px;
+            padding: 12px 8px;
+        }
+
+        .review-tile b {
+            display: block;
+            color: var(--primary);
+            font-size: 1.1rem;
+            margin-bottom: 4px;
+        }
+
+        .review-tile span {
+            font-size: 0.62rem;
+            color: #aaa;
+            letter-spacing: 0.07rem;
+            text-transform: uppercase;
+        }
+
+        @media (max-width: 500px) {
+            #header-controls {
+                top: 12px;
+                gap: 7px;
+                max-width: 270px;
+            }
+
+            #coach-card {
+                padding: 8px 10px;
+            }
+
+            #coach-message {
+                font-size: 0.62rem;
+            }
+        }
+
+/* MOBILE_CLEAN_LAYOUT_START */
+#cleanFabStack {
+    position: fixed;
+    right: 15px;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 22px);
+    z-index: 9998;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+}
+
+.clean-fab {
+    border: 1px solid rgba(212, 175, 55, 0.55);
+    background: rgba(10, 10, 10, 0.92);
+    color: #ffffff;
+    border-radius: 999px;
+    padding: 11px 15px;
+    font-size: 0.62rem;
+    font-weight: 900;
+    letter-spacing: 0.11rem;
+    text-transform: uppercase;
+    box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+}
+
+.clean-fab.secondary {
+    border-color: rgba(78, 255, 151, 0.65);
+}
+
+#cleanSheetBackdrop {
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.55);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.22s ease;
+    z-index: 9996;
+}
+
+#cleanSheetBackdrop.open {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+#cleanMobileSheet {
+    position: fixed;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom, 0px) + 10px);
+    transform: translateX(-50%) translateY(calc(100% + 40px));
+    width: min(92vw, 430px);
+    max-height: 72dvh;
+    overflow-y: auto;
+    z-index: 9997;
+    background: rgba(8, 8, 8, 0.98);
+    border: 1px solid rgba(212, 175, 55, 0.35);
+    border-radius: 24px;
+    padding: 12px 14px 18px;
+    box-shadow: 0 18px 60px rgba(0,0,0,0.55);
+    transition: transform 0.25s ease;
+}
+
+#cleanMobileSheet.open {
+    transform: translateX(-50%) translateY(0);
+}
+
+.clean-sheet-handle {
+    width: 55px;
+    height: 5px;
+    background: rgba(255,255,255,0.25);
+    border-radius: 999px;
+    margin: 2px auto 12px;
+}
+
+.clean-sheet-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+#cleanSheetTitle {
+    margin: 0;
+    color: var(--primary);
+    font-size: 1rem;
+    font-weight: 900;
+    letter-spacing: 0.12rem;
+    text-transform: uppercase;
+}
+
+#cleanCloseSheet {
+    width: 36px;
+    height: 36px;
+    border-radius: 999px;
+    border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(255,255,255,0.06);
+    color: white;
+    font-size: 1rem;
+}
+
+.clean-sheet-page {
+    display: none;
+}
+
+.clean-sheet-page.active {
+    display: block;
+}
+
+/* resize moved panels */
+#cleanToolsPage #difficulty-panel,
+#cleanToolsPage #theme-panel,
+#cleanCoachPage #coach-card,
+#cleanCoachPage #quick-actions,
+#cleanCoachPage #mini-stats {
+    width: 100% !important;
+    max-width: none !important;
+    margin: 0 0 12px 0 !important;
+    box-sizing: border-box !important;
+}
+
+/* stop old feature stack from covering board */
+#trainer-tools {
+    width: 100% !important;
+    max-width: none !important;
+}
+
+/* Make board area cleaner on phone */
+@media (max-width: 700px) {
+    #header-controls {
+        max-width: 86vw !important;
+        gap: 8px !important;
+    }
+
+    #difficulty-panel:not(#cleanToolsPage #difficulty-panel),
+    #theme-panel:not(#cleanToolsPage #theme-panel),
+    #coach-card:not(#cleanCoachPage #coach-card),
+    #quick-actions:not(#cleanCoachPage #quick-actions),
+    #mini-stats:not(#cleanCoachPage #mini-stats) {
+        max-width: 280px !important;
+    }
+
+    canvas {
+        touch-action: none;
+    }
+}
+/* MOBILE_CLEAN_LAYOUT_END */
+
+
+/* WHITE_COACH_UI_START */
+#coach-label {
+    color: #d4af37 !important;
+}
+
+#coach-title {
+    font-size: 0.9rem !important;
+    color: #ffffff !important;
+}
+
+#coach-message {
+    text-align: left !important;
+    white-space: pre-line !important;
+    line-height: 1.45 !important;
+    font-size: 0.68rem !important;
+}
+
+#coach-best {
+    text-align: left !important;
+    white-space: pre-line !important;
+    line-height: 1.45 !important;
+    color: #ffd95a !important;
+}
+
+#coach-card.whitecoach {
+    border-color: #4eff97 !important;
+    background: rgba(0, 255, 140, 0.04) !important;
+}
+/* WHITE_COACH_UI_END */
+
+
+/* SMART_COACH_2P_UI_START */
+#game-mode-panel {
+    width: 100%;
+    background: rgba(0, 0, 0, 0.78);
+    border: 1px solid rgba(212,175,55,0.35);
+    border-radius: 16px;
+    padding: 10px 12px;
+    box-sizing: border-box;
+    text-align: center;
+    margin-bottom: 12px;
+}
+
+#game-mode-title {
+    color: var(--primary);
+    font-size: 0.52rem;
+    font-weight: 900;
+    letter-spacing: 0.16rem;
+    margin-bottom: 6px;
+}
+
+#game-mode-select {
+    width: 100%;
+    background: rgba(255,255,255,0.08);
+    color: white;
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 10px;
+    padding: 9px 10px;
+    font-weight: 900;
+    letter-spacing: 0.07rem;
+    outline: none;
+}
+
+#game-mode-select option {
+    color: black;
+    background: white;
+}
+
+#game-mode-caption {
+    margin-top: 6px;
+    color: #aaa;
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.1rem;
+}
+
+#coach-title {
+    font-size: 0.85rem !important;
+    line-height: 1.25 !important;
+}
+
+#coach-message {
+    font-size: 0.72rem !important;
+    line-height: 1.45 !important;
+    text-align: left !important;
+    white-space: pre-line !important;
+}
+
+#coach-best {
+    font-size: 0.68rem !important;
+    line-height: 1.45 !important;
+    text-align: left !important;
+    white-space: pre-line !important;
+    color: #ffd95a !important;
+}
+
+#coach-card.beginnercoach {
+    border-color: #4eff97 !important;
+    background: rgba(0, 255, 140, 0.045) !important;
+}
+/* SMART_COACH_2P_UI_END */
+
+
+/* PLAYSTORE_MOBILE_POLISH_START */
+:root {
+    --app-safe-top: env(safe-area-inset-top, 0px);
+    --app-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --app-h: 100dvh;
+}
+
+html,
+body {
+    width: 100%;
+    min-height: 100%;
+    min-height: var(--app-h);
+    overflow-x: hidden;
+    overscroll-behavior: none;
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+}
+
+button,
+select {
+    min-height: 44px;
+    touch-action: manipulation;
+}
+
+canvas {
+    max-width: 100vw !important;
+    max-height: calc(var(--app-h) - 110px) !important;
+    touch-action: none;
+    image-rendering: auto;
+}
+
+#header-controls {
+    top: calc(var(--app-safe-top) + 12px) !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: min(88vw, 360px) !important;
+    z-index: 20 !important;
+}
+
+#cleanFabStack {
+    right: max(14px, env(safe-area-inset-right, 0px)) !important;
+    bottom: calc(var(--app-safe-bottom) + 18px) !important;
+}
+
+#cleanMobileSheet {
+    width: min(94vw, 440px) !important;
+    max-height: calc(var(--app-h) - var(--app-safe-top) - 40px) !important;
+    bottom: calc(var(--app-safe-bottom) + 8px) !important;
+}
+
+.modal-box {
+    width: min(92vw, 430px) !important;
+    max-height: calc(var(--app-h) - 80px) !important;
+    overflow-y: auto !important;
+}
+
+body.low-end-device canvas {
+    filter: none !important;
+}
+
+body.low-end-device #coach-card,
+body.low-end-device #theme-panel,
+body.low-end-device #difficulty-panel,
+body.low-end-device #game-mode-panel,
+body.low-end-device #cleanMobileSheet {
+    backdrop-filter: none !important;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.35) !important;
+}
+
+@media (max-width: 380px) {
+    #header-controls {
+        width: 92vw !important;
+    }
+
+    #turn-indicator {
+        font-size: 0.72rem !important;
+        padding: 12px 18px !important;
+    }
+
+    #reset-btn {
+        font-size: 0.62rem !important;
+        padding: 8px 16px !important;
+    }
+
+    .clean-fab {
+        padding: 10px 12px !important;
+        min-width: 74px !important;
+        font-size: 0.55rem !important;
+    }
+}
+
+@media (min-width: 700px) {
+    #cleanFabStack {
+        right: 28px !important;
+        bottom: 28px !important;
+    }
+
+    #cleanMobileSheet {
+        right: 28px !important;
+        left: auto !important;
+        transform: translateY(calc(100% + 40px)) !important;
+    }
+
+    #cleanMobileSheet.open {
+        transform: translateY(0) !important;
+    }
+}
+/* PLAYSTORE_MOBILE_POLISH_END */
+
+
+/* FULL_CHESS_RULES_AND_CLOCK_START */
+#promotion-modal {
+    position: fixed;
+    inset: 0;
+    z-index: 99999;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.62);
+    backdrop-filter: blur(5px);
+}
+
+#promotion-box {
+    width: min(90vw, 360px);
+    border: 1px solid rgba(255, 215, 90, 0.7);
+    background: rgba(5,5,5,0.96);
+    border-radius: 20px;
+    padding: 18px;
+    text-align: center;
+    box-shadow: 0 22px 70px rgba(0,0,0,0.55);
+}
+
+#promotion-title {
+    color: #ffd95a;
+    font-size: 0.78rem;
+    font-weight: 900;
+    letter-spacing: 0.16rem;
+    margin-bottom: 12px;
+}
+
+#promotion-choices {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 10px;
+}
+
+.promo-btn {
+    min-height: 66px;
+    border-radius: 14px;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.08);
+    color: white;
+    font-size: 1.35rem;
+    font-weight: 900;
+}
+
+.promo-btn span {
+    display: block;
+    color: #aaa;
+    font-size: 0.48rem;
+    letter-spacing: 0.08rem;
+    margin-top: 4px;
+}
+
+#chess-clock-panel {
+    position: fixed;
+    top: calc(env(safe-area-inset-top, 0px) + 88px);
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 19;
+    display: none;
+    gap: 8px;
+    width: min(88vw, 360px);
+    pointer-events: none;
+}
+
+.clock-side {
+    flex: 1;
+    border-radius: 14px;
+    padding: 8px 10px;
+    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(0,0,0,0.72);
+    color: #aaa;
+    text-align: center;
+    font-weight: 900;
+    letter-spacing: 0.08rem;
+    font-size: 0.62rem;
+}
+
+.clock-side.active {
+    color: #ffd95a;
+    border-color: rgba(255,217,90,0.65);
+    box-shadow: 0 0 18px rgba(255,217,90,0.12);
+}
+
+.clock-time {
+    display: block;
+    margin-top: 3px;
+    font-size: 0.9rem;
+    letter-spacing: 0.05rem;
+    color: white;
+}
+
+#time-control-panel {
+    width: 100%;
+    background: rgba(0, 0, 0, 0.78);
+    border: 1px solid rgba(212,175,55,0.35);
+    border-radius: 16px;
+    padding: 10px 12px;
+    box-sizing: border-box;
+    text-align: center;
+    margin-bottom: 12px;
+}
+
+#time-control-title {
+    color: var(--primary, #d4af37);
+    font-size: 0.52rem;
+    font-weight: 900;
+    letter-spacing: 0.16rem;
+    margin-bottom: 6px;
+}
+
+#time-control-select {
+    width: 100%;
+    background: rgba(255,255,255,0.08);
+    color: white;
+    border: 1px solid rgba(255,255,255,0.22);
+    border-radius: 10px;
+    padding: 9px 10px;
+    font-weight: 900;
+    letter-spacing: 0.07rem;
+    outline: none;
+}
+
+#time-control-select option {
+    color: black;
+    background: white;
+}
+
+#time-control-caption {
+    margin-top: 6px;
+    color: #aaa;
+    font-size: 0.58rem;
+    font-weight: 800;
+    letter-spacing: 0.1rem;
+}
+/* FULL_CHESS_RULES_AND_CLOCK_END */
+
+
+/* CLOCK_POSITION_START_FIX */
+#chess-clock-panel {
+    top: calc(env(safe-area-inset-top, 0px) + 150px) !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    width: min(88vw, 430px) !important;
+    z-index: 18 !important;
+    pointer-events: none !important;
+}
+
+@media (max-height: 720px) {
+    #chess-clock-panel {
+        transform: translateX(-50%) scale(0.92) !important;
+        transform-origin: top center !important;
+    }
+}
+
+
+/* CHESSAI_APP_POLISH_START */
+#chessai-polish-controls {
+    width: 100%;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+#chessai-polish-controls button {
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.18);
+    color: white;
+    border-radius: 12px;
+    padding: 9px 10px;
+    font-size: 0.58rem;
+    font-weight: 900;
+    letter-spacing: 0.08rem;
+    text-transform: uppercase;
+}
+
+#chessai-polish-controls button.danger {
+    border-color: rgba(255, 77, 77, 0.55);
+    color: #ffb3b3;
+}
+
+#chessai-polish-controls button.gold {
+    border-color: rgba(255, 217, 90, 0.55);
+    color: #ffd95a;
+}
+
+#move-history-table {
+    width: 100%;
+    border-collapse: collapse;
+    margin-top: 12px;
+    font-size: 0.72rem;
+}
+
+#move-history-table th,
+#move-history-table td {
+    padding: 7px 6px;
+    border-bottom: 1px solid rgba(255,255,255,0.1);
+    text-align: left;
+}
+
+#move-history-table th {
+    color: #ffd95a;
+    font-size: 0.62rem;
+    letter-spacing: 0.1rem;
+    text-transform: uppercase;
+}
+
+#pgn-output {
+    width: 100%;
+    min-height: 170px;
+    margin-top: 12px;
+    border-radius: 12px;
+    border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(0,0,0,0.55);
+    color: white;
+    padding: 10px;
+    box-sizing: border-box;
+    resize: vertical;
+    font-size: 0.72rem;
+}
+
+.chessai-result-title {
+    font-size: 1.3rem;
+    color: #ffd95a;
+    margin-bottom: 8px;
+    font-weight: 900;
+    letter-spacing: 0.1rem;
+    text-transform: uppercase;
+}
+
+.chessai-result-detail {
+    color: #d0d0d0;
+    line-height: 1.5;
+    font-size: 0.9rem;
+}
+/* CHESSAI_APP_POLISH_END */
+
+
+/* REMOVE_REVIEW_STATS_FROM_COACH_START */
+#cleanCoachPage #quick-actions,
+#cleanCoachPage #review-btn,
+#cleanCoachPage #stats-btn {
+    display: none !important;
+}
+
+/* Keep coach section clean */
+#cleanCoachPage #coach-card {
+    margin-bottom: 0 !important;
+}
+/* REMOVE_REVIEW_STATS_FROM_COACH_END */
+
+
+/* CHESSAI_CLEAN_REVIEW_STATS_CSS_START */
+
+/* Hide the old API-based Review / Stats buttons completely */
+#quick-actions,
+#review-btn,
+#stats-btn,
+#review-modal,
+#stats-modal {
+    display: none !important;
+}
+
+/* Clean local stats modal */
+#chessai-clean-stats-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+    margin: 14px 0;
+}
+
+.chessai-clean-stat-tile {
+    background: rgba(255,255,255,0.07);
+    border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 12px;
+    padding: 12px 8px;
+}
+
+.chessai-clean-stat-tile b {
+    display: block;
+    color: #ffd95a;
+    font-size: 1.1rem;
+    margin-bottom: 4px;
+}
+
+.chessai-clean-stat-tile span {
+    font-size: 0.58rem;
+    color: #aaa;
+    letter-spacing: 0.08rem;
+    text-transform: uppercase;
+}
+
+/* Make old mini stats usable but not annoying */
+#mini-stats {
+    display: none !important;
+}
+
+/* Result modal button wording cleanup */
+#chessai-result-review-btn {
+    letter-spacing: 0.08rem;
+}
+
+/* CHESSAI_CLEAN_REVIEW_STATS_CSS_END */
+
+</style>
+
+<script>
+/* PLAYSTORE_PERFORMANCE_LAYER_START */
+(function () {
+    if (window.CHESSAI_PLAYSTORE_PERF_READY) return;
+    window.CHESSAI_PLAYSTORE_PERF_READY = true;
+
+    const memory = navigator.deviceMemory || 4;
+    const cores = navigator.hardwareConcurrency || 4;
+    window.CHESSAI_LOW_END = memory <= 4 || cores <= 4;
+
+    if (window.CHESSAI_LOW_END) {
+        document.documentElement.classList.add("low-end-device");
+        document.body.classList.add("low-end-device");
+    }
+
+    function updateAppHeight() {
+        const h = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+        document.documentElement.style.setProperty("--app-h", h + "px");
+    }
+
+    updateAppHeight();
+    window.addEventListener("resize", updateAppHeight, { passive: true });
+    if (window.visualViewport) {
+        window.visualViewport.addEventListener("resize", updateAppHeight, { passive: true });
+    }
+
+    /* FPS cap: prevents heavy render loop from overheating low-end phones */
+    const originalRAF = window.requestAnimationFrame.bind(window);
+    const targetFps = window.CHESSAI_LOW_END ? 24 : 30;
+    const frameInterval = 1000 / targetFps;
+    let lastFrame = 0;
+
+    window.requestAnimationFrame = function (callback) {
+        return originalRAF(function (time) {
+            if (document.hidden) return;
+
+            if (time - lastFrame >= frameInterval) {
+                lastFrame = time;
+                callback(time);
+            } else {
+                originalRAF(function (time2) {
+                    if (document.hidden) return;
+                    lastFrame = time2;
+                    callback(time2);
+                });
+            }
+        });
+    };
+
+    document.addEventListener("visibilitychange", function () {
+        if (!document.hidden) {
+            lastFrame = 0;
+            updateAppHeight();
+        }
+    });
+
+    /* Prevent accidental double-tap zoom on older WebViews */
+    let lastTouch = 0;
+    document.addEventListener("touchend", function (event) {
+        const now = Date.now();
+
+        if (now - lastTouch <= 280) {
+            event.preventDefault();
+        }
+
+        lastTouch = now;
+    }, { passive: false });
+})();
+ /* PLAYSTORE_PERFORMANCE_LAYER_END */
+</script>
+
+</head>
+<body>
+
+<div id="splash-screen">
+    <div id="splash-bg"></div>
+    <div id="splash-content">
+        <img id="splash-image" src="splash.png" alt="Chess God" onerror="this.style.display='none'">
+        <div class="loader"></div>
+        <div class="initializing-text">Polishing the Board...</div>
+    </div>
+</div>
+
+<div id="info-modal" class="modal-overlay">
+    <div class="modal-box">
+        <div style="font-size: 0.6rem; color: var(--danger); margin-bottom: 10px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase;">Beta Version 1.0</div>
+        <h2>CHESS GOD</h2>
+        
+        <div class="credits-grid">
+            <span>Geovert John D. Labita</span>
+            <span>Jerson D. Labita</span>
+            <span>Joeniño Cainday</span>
+        </div>
+
+        <div style="margin-top: 25px;">
+            <button class="close-btn" onclick="closeModal('info-modal')">BACK TO GAME</button>
+        </div>
+    </div>
+</div>
+
+<div id="move-error-modal" class="modal-overlay">
+    <div class="modal-box" style="border-color: var(--warning);">
+        <h2 style="color: var(--warning);">INVALID ACTION</h2>
+        <p id="move-error-msg">The move you attempted was rejected by the server.</p>
+        <button class="close-btn" style="background: rgba(255, 204, 0, 0.1); border-color: var(--warning);" onclick="window.resetGame(); closeModal('move-error-modal');">RESET GAME</button>
+    </div>
+</div>
+
+<div id="review-modal" class="modal-overlay">
+    <div class="modal-box" style="border-color: var(--primary);">
+        <h2>GAME REVIEW</h2>
+        <p id="review-summary">No review yet.</p>
+        <div id="review-grid" class="review-grid"></div>
+        <p id="review-advice"></p>
+        <button class="close-btn" onclick="closeModal('review-modal')">BACK TO GAME</button>
+    </div>
+</div>
+
+<div id="stats-modal" class="modal-overlay">
+    <div class="modal-box" style="border-color: var(--primary);">
+        <h2>LOCAL STATS</h2>
+        <p id="stats-summary">No stats yet.</p>
+        <div id="stats-grid" class="review-grid"></div>
+        <button class="close-btn" onclick="closeModal('stats-modal')">BACK TO GAME</button>
+    </div>
+</div>
+
+<div id="error-modal" class="modal-overlay">
+    <div class="modal-box" style="border-color: var(--danger);">
+        <h2 style="color: var(--danger);">ENGINE ERROR</h2>
+        <p id="error-msg">Connection to the session was lost.</p>
+        <button class="close-btn" style="background: var(--danger);" onclick="location.reload()">RELOAD PAGE</button>
+    </div>
+</div>
+
+<div id="game-ui">
+    <div id="header-controls">
+        <div id="turn-indicator" class="turn-w">WHITE'S TURN</div>
+        <button id="reset-btn">Reset Match</button>
+        <div id="difficulty-panel">
+            <div id="difficulty-title">AI LEVEL</div>
+            <select id="difficulty-select" aria-label="AI Difficulty">
+                <option value="easy">Easy</option>
+                <option value="medium" selected>Medium</option>
+                <option value="hard">Hard</option>
+            </select>
+            <div id="difficulty-badge">MEDIUM</div>
+        </div>
+        <div id="trainer-tools">
+            <div id="coach-card">
+                <div id="coach-label">OFFLINE COACH</div>
+                <div id="coach-title">Ready</div>
+                <div id="coach-message">Choose a difficulty, play a move, and I will review your decision.</div>
+                <div id="coach-best"></div>
+            </div>
+
+            <div id="theme-panel">
+                <div id="theme-title">BOARD THEME</div>
+                <select id="theme-select" aria-label="Board Theme">
+                    <option value="classic" selected>Classic Wood</option>
+                    <option value="darkgold">Dark Gold</option>
+                    <option value="marble">Marble</option>
+                </select>
+            </div>
+
+            <div id="quick-actions">
+                <button id="review-btn" type="button">Review</button>
+                <button id="stats-btn" type="button">Stats</button>
+            </div>
+
+            <div id="mini-stats">Wins: 0 • Games: 0</div>
+        </div>
+    </div>
+    <div id="info-trigger" onclick="openModal('info-modal')">?</div>
+    <div id="controls-hint">DRAG TO ROTATE • PINCH TO ZOOM • TAP PIECES</div>
+</div>
+
+<div id="game-container"></div>
+
+<script type="importmap">
+    {
+        "imports": {
+            "three": "./vendor/three/build/three.module.js",
+            "three/addons/": "./vendor/three/examples/jsm/"
+        }
+    }
+</script>
+
+<script src="./vendor/chess.js"></script>
+<script src="./offline-api.js"></script>
+
+<script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import * as TWEEN_Module from 'three/addons/libs/tween.module.min.js';
+    const TWEEN = TWEEN_Module.TWEEN || TWEEN_Module.default || TWEEN_Module;
+
+    // const API_BASE = "https://chessai-944793105830.asia-southeast1.run.app";
+    const API_BASE = "";
+    const BOARD_SIZE = 8;
+    const TILE_SIZE = 4;
+    const BOARD_OFFSET = (BOARD_SIZE * TILE_SIZE) / 2 - (TILE_SIZE / 2);
+    
+    const COLORS = {
+        whiteTile: 0xE8E3C9, blackTile: 0x4A3728,
+        whitePiece: 0xFFFFFF, blackPiece: 0x222222,
+        validMove: 0x4FC3F7, captureMove: 0xFF5252,
+        kingCheck: 0xFF1744
+    };
+
+    let scene, camera, renderer, controls, raycaster, mouse;
+    let game = new Chess();
+    let boardMap = {}; 
+    let tiles = []; 
+    let pieces = []; 
+    let selectedPiece = null;
+    let validMoves = [];
+    let animationRunning = false;
+    let isGameOver = false;
+        window.reviewShownForGame = false;
+        if (window.resetCoachUI) window.resetCoachUI();
+        if (window.refreshStatsMini) window.refreshStatsMini();
+
+    window.openModal = (id) => document.getElementById(id).style.display = 'flex';
+    window.closeModal = (id) => document.getElementById(id).style.display = 'none';
+
+    const DIFFICULTY_KEY = "chessai_difficulty_v1";
+
+    window.getDifficulty = function () {
+        const select = document.getElementById("difficulty-select");
+        const value = select ? select.value : localStorage.getItem(DIFFICULTY_KEY);
+        if (value === "easy" || value === "medium" || value === "hard") return value;
+        return "medium";
+    };
+
+    function setupDifficultyUI() {
+        const select = document.getElementById("difficulty-select");
+        const badge = document.getElementById("difficulty-badge");
+
+        if (!select) return;
+
+        const saved = localStorage.getItem(DIFFICULTY_KEY) || "medium";
+        select.value = saved;
+
+        if (badge) badge.innerText = saved.toUpperCase();
+
+        select.addEventListener("change", async () => {
+            localStorage.setItem(DIFFICULTY_KEY, select.value);
+
+            if (badge) badge.innerText = select.value.toUpperCase();
+
+            await window.resetGame();
+        });
+    }
+
+    const THEME_KEY = "chessai_theme_v1";
+    window.reviewShownForGame = false;
+
+    window.updateCoachUI = function (coach) {
+        const card = document.getElementById("coach-card");
+        const label = document.getElementById("coach-label");
+        const title = document.getElementById("coach-title");
+        const message = document.getElementById("coach-message");
+        const best = document.getElementById("coach-best");
+
+        if (!card || !coach) return;
+
+        card.classList.remove("best", "good", "mistake", "blunder");
+
+        const kind = String(coach.label || "").toLowerCase();
+        if (kind) card.classList.add(kind);
+
+        label.innerText = coach.label || "COACH";
+        title.innerText = coach.title || "Move review";
+        message.innerText = coach.message || "Move accepted.";
+
+        if (coach.bestMove && coach.label !== "BEST") {
+            best.innerText = "Better: " + coach.bestMove + (coach.bestSan ? " (" + coach.bestSan + ")" : "");
+        } else {
+            best.innerText = "";
+        }
+    };
+
+    window.resetCoachUI = function () {
+        const card = document.getElementById("coach-card");
+        const label = document.getElementById("coach-label");
+        const title = document.getElementById("coach-title");
+        const message = document.getElementById("coach-message");
+        const best = document.getElementById("coach-best");
+
+        if (!card) return;
+
+        card.classList.remove("best", "good", "mistake", "blunder");
+        label.innerText = "OFFLINE COACH";
+        title.innerText = "Ready";
+        message.innerText = "Choose a difficulty, play a move, and I will review your decision.";
+        best.innerText = "";
+    };
+
+    window.refreshStatsMini = async function () {
+        try {
+            const res = await fetch(`${API_BASE}/stats`, { credentials: "include" });
+            const stats = await res.json();
+            const mini = document.getElementById("mini-stats");
+            if (mini) mini.innerText = `Wins: ${stats.wins || 0} • Games: ${stats.totalGames || 0} • Streak: ${stats.currentStreak || 0}`;
+        } catch (_) {}
+    };
+
+    function makeTile(value, label) {
+        return `<div class="review-tile"><b>${value}</b><span>${label}</span></div>`;
+    }
+
+    window.showReview = async function () {
+        try {
+            const res = await fetch(`${API_BASE}/review`, { credentials: "include" });
+            const review = await res.json();
+            const gameData = review.currentGame || { summary: {} };
+            const s = gameData.summary || {};
+
+            document.getElementById("review-summary").innerText =
+                gameData.finished
+                    ? `Result: ${String(gameData.result || "unfinished").toUpperCase()} • Difficulty: ${String(gameData.difficulty || "medium").toUpperCase()}`
+                    : "Current game review so far.";
+
+            document.getElementById("review-grid").innerHTML =
+                makeTile((review.accuracy || 0) + "%", "Accuracy") +
+                makeTile(s.best || 0, "Best") +
+                makeTile(s.good || 0, "Good") +
+                makeTile(s.mistakes || 0, "Mistakes") +
+                makeTile(s.blunders || 0, "Blunders") +
+                makeTile((gameData.moves || []).length, "Move pairs");
+
+            document.getElementById("review-advice").innerText = review.advice || "Keep practicing.";
+            openModal("review-modal");
+            refreshStatsMini();
+        } catch (e) {
+            showMoveError("Could not load review.");
+        }
+    };
+
+    window.showStats = async function () {
+        try {
+            const res = await fetch(`${API_BASE}/stats`, { credentials: "include" });
+            const stats = await res.json();
+
+            document.getElementById("stats-summary").innerText =
+                `Offline progress saved on this device only.`;
+
+            document.getElementById("stats-grid").innerHTML =
+                makeTile(stats.totalGames || 0, "Games") +
+                makeTile(stats.wins || 0, "Wins") +
+                makeTile(stats.losses || 0, "Losses") +
+                makeTile(stats.draws || 0, "Draws") +
+                makeTile(stats.bestStreak || 0, "Best streak") +
+                makeTile(stats.blunders || 0, "Blunders");
+
+            openModal("stats-modal");
+        } catch (e) {
+            showMoveError("Could not load stats.");
+        }
+    };
+
+    window.handleGameOverUI = function () {
+        if (!isGameOver || window.reviewShownForGame) return;
+        window.reviewShownForGame = true;
+        setTimeout(() => {
+            window.showReview();
+        }, 900);
+    };
+
+    function setupTrainerButtons() {
+        const reviewBtn = document.getElementById("review-btn");
+        const statsBtn = document.getElementById("stats-btn");
+
+        if (reviewBtn) reviewBtn.addEventListener("click", window.showReview);
+        if (statsBtn) statsBtn.addEventListener("click", window.showStats);
+
+        refreshStatsMini();
+    }
+
+    function setupThemeUI() {
+        const select = document.getElementById("theme-select");
+        if (!select) return;
+
+        const saved = localStorage.getItem(THEME_KEY) || "classic";
+        select.value = saved;
+
+        const applyTheme = (theme) => {
+            localStorage.setItem(THEME_KEY, theme);
+
+            if (theme === "darkgold") {
+                COLORS.whiteTile = 0x3a2e1d;
+                COLORS.blackTile = 0x111111;
+                COLORS.whitePiece = 0xfff1c2;
+                COLORS.blackPiece = 0x050505;
+                scene.background = new THREE.Color(0x050505);
+                scene.fog = new THREE.Fog(0x050505, 40, 120);
+            } else if (theme === "marble") {
+                COLORS.whiteTile = 0xf2f2f2;
+                COLORS.blackTile = 0x686868;
+                COLORS.whitePiece = 0xffffff;
+                COLORS.blackPiece = 0x202020;
+                scene.background = new THREE.Color(0x0a0a0a);
+                scene.fog = new THREE.Fog(0x0a0a0a, 40, 120);
+            } else {
+                COLORS.whiteTile = 0xE8E3C9;
+                COLORS.blackTile = 0x4A3728;
+                COLORS.whitePiece = 0xFFFFFF;
+                COLORS.blackPiece = 0x222222;
+                scene.background = new THREE.Color(0x0a0a0a);
+                scene.fog = new THREE.Fog(0x0a0a0a, 40, 120);
+            }
+
+            loadPiecesFromFEN(game.fen());
+            updateHighlights();
+        };
+
+        applyTheme(saved);
+
+        select.addEventListener("change", () => {
+            applyTheme(select.value);
+        });
+    }
+    function showMoveError(msg) {
+        document.getElementById('move-error-msg').innerText = msg;
+        openModal('move-error-modal');
+    }
+
+    function createSplashBackground() {
+        const container = document.getElementById('splash-bg');
+        for (let i = 0; i < 64; i++) {
+            const square = document.createElement('div');
+            const row = Math.floor(i / 8);
+            const col = i % 8;
+            square.className = (row + col) % 2 === 0 ? 'bg-square light' : 'bg-square dark';
+            container.appendChild(square);
+        }
+    }
+
+    async function initializeGame() {
+        createSplashBackground();
+        try {
+            const res = await fetch(`${API_BASE}/moves`, { credentials: 'include' });
+            if (!res.ok) throw new Error("Could not fetch game state");
+            const data = await res.json();
+            
+            if (data.movesHistory && data.movesHistory.length > 0) {
+                for (const moveStr of data.movesHistory) {
+                    const from = moveStr.substring(0, 2).toLowerCase();
+                    const to = moveStr.substring(2, 4).toLowerCase();
+                    game.move({ from, to, promotion: 'q' });
+                }
+                loadPiecesFromFEN(game.fen());
+            }
+        } catch (e) { 
+            console.warn("Session error, starting clean.", e); 
+        } finally {
+            updateStatusUI();
+            const splash = document.getElementById('splash-screen');
+            setTimeout(() => {
+                splash.style.opacity = '0';
+                setTimeout(() => splash.style.display = 'none', 1000);
+            }, 800);
+        }
+    }
+
+    
+    
+
+/* BLACK_TURN_STUCK_FIX_HELPERS_START */
+function localAiPieceValue(type) {
+        return { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 }[type] || 0;
+    }
+
+function localAiMoveScore(move) {
+        let score = 0;
+
+        if (move.san && move.san.includes("#")) score += 100000;
+        if (move.san && move.san.includes("+")) score += 900;
+        if (move.captured) score += 6000 + localAiPieceValue(move.captured) - Math.floor(localAiPieceValue(move.piece) * 0.25);
+        if (move.promotion) score += 8000 + localAiPieceValue(move.promotion);
+        if (move.flags && (move.flags.includes("k") || move.flags.includes("q"))) score += 700;
+        if (move.piece === "n" || move.piece === "b") score += 250;
+        if (move.piece === "q") score -= 80;
+
+        return score;
+    }
+
+function chooseGuaranteedLocalBlackMove(difficulty) {
+        const legal = game.moves({ verbose: true });
+
+        if (!legal.length) return null;
+
+        const scored = legal
+            .map(move => ({ move, score: localAiMoveScore(move) }))
+            .sort((a, b) => b.score - a.score);
+
+        difficulty = String(difficulty || "medium").toLowerCase();
+
+        if (difficulty === "easy") {
+            const pool = scored.slice(0, Math.min(8, scored.length));
+            return pool[Math.floor(Math.random() * pool.length)].move;
+        }
+
+        return scored[0].move;
+    }
+
+function waitWithTimeout(promise, ms) {
+        return new Promise(resolve => {
+            const timer = setTimeout(() => resolve(null), ms);
+
+            promise
+                .then(value => {
+                    clearTimeout(timer);
+                    resolve(value);
+                })
+                .catch(() => {
+                    clearTimeout(timer);
+                    resolve(null);
+                });
+        });
+    }
+/* BLACK_TURN_STUCK_FIX_HELPERS_END */
+
+
+async function sendMoveToServer(from, to) {
+        const el = document.getElementById('turn-indicator');
+        const playMode = window.getGameMode ? window.getGameMode() : "ai";
+        const difficulty = window.getDifficulty ? window.getDifficulty() : "medium";
+
+        updateStatusUI();
+
+        if (isGameOver) {
+            if (window.loadWhiteCoach) setTimeout(window.loadWhiteCoach, 250);
+            return;
+        }
+
+        if (playMode === "twoplayer") {
+            updateStatusUI();
+            if (window.loadWhiteCoach) setTimeout(window.loadWhiteCoach, 250);
+            return;
+        }
+
+        // Only Black AI should move here.
+        if (game.turn() !== "b") {
+            updateStatusUI();
+            return;
+        }
+
+        if (el) {
+            el.innerText = "BLACK IS THINKING...";
+            el.className = "turn-b";
+        }
+
+        await new Promise(r => setTimeout(r, 250));
+
+        let aiMove = null;
+
+        // Try worker AI first.
+        try {
+            if (window.chooseFrontendAiMove) {
+                const timeout =
+                    difficulty === "hard" ? 7000 :
+                    difficulty === "medium" ? 2200 :
+                    1200;
+
+                aiMove = await waitWithTimeout(
+                    window.chooseFrontendAiMove(game, difficulty),
+                    timeout
+                );
+            }
+        } catch (e) {
+            console.warn("Worker AI failed, using guaranteed fallback:", e);
+        }
+
+        // Guaranteed fallback so the game never gets stuck on BLACK'S TURN.
+        if (!aiMove) {
+            aiMove = chooseGuaranteedLocalBlackMove(difficulty);
+        }
+
+        if (!aiMove) {
+            updateStatusUI();
+            return;
+        }
+
+        // Human-like delay so beginners can follow.
+        try {
+            if (window.waitHumanAiMoveDelay) {
+                await window.waitHumanAiMoveDelay(difficulty);
+            } else {
+                await new Promise(r => setTimeout(r, difficulty === "hard" ? 1800 : 1000));
+            }
+        } catch (_) {
+            await new Promise(r => setTimeout(r, 1000));
+        }
+
+        const blackPiece = boardMap[aiMove.from];
+
+        if (blackPiece) {
+            executeMove(blackPiece, aiMove);
+            return;
+        }
+
+        // If 3D piece reference is missing, still make the chess move and reload the board.
+        const result = game.move({
+            from: aiMove.from,
+            to: aiMove.to,
+            promotion: aiMove.promotion || "q"
+        });
+
+        if (result) {
+            loadPiecesFromFEN(game.fen());
+            window.CHESSAI_CLOCK_TURN = game.turn();
+            window.CHESSAI_CLOCK_GAME_OVER = !!isGameOver;
+
+            if (window.chessClockAfterMove) {
+                window.chessClockAfterMove(result.color);
+            }
+        }
+
+        updateStatusUI();
+
+        if (window.loadWhiteCoach) {
+            setTimeout(window.loadWhiteCoach, 350);
+        }
+    }
+
+
+    window.resetGame = async () => {
+        try { await fetch(`${API_BASE}/reset`, { method: 'POST', credentials: 'include' }); } catch (e) {}
+        game = new Chess();
+        isGameOver = false;
+        window.CHESSAI_CLOCK_TURN = "w";
+        window.CHESSAI_CLOCK_GAME_OVER = false;
+        loadPiecesFromFEN(game.fen());
+        deselect();
+        updateStatusUI();
+        if (window.resetChessClock) window.resetChessClock();
+    }
+
+    function algebraicToCoords(square) {
+        return { x: square.charCodeAt(0) - 'a'.charCodeAt(0), z: parseInt(square[1], 10) - 1 };
+    }
+    function coordsToAlgebraic(x, z) {
+        return String.fromCharCode('a'.charCodeAt(0) + x) + (z + 1);
+    }
+    function get3DPosition(x, z) {
+        return { x: x * TILE_SIZE - BOARD_OFFSET, y: 0, z: z * TILE_SIZE - BOARD_OFFSET };
+    }
+
+    function getPieceGeometry(type) {
+        const group = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({ color: 0xffffff });
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.6, 0.5, 32), mat);
+        base.position.y = 0.25; 
+        group.add(base);
+
+        let mesh;
+        if (type === 'p') {
+            mesh = new THREE.Mesh(new THREE.ConeGeometry(1, 2, 16), mat); mesh.position.y = 1.5; group.add(mesh);
+            const h = new THREE.Mesh(new THREE.SphereGeometry(0.8), mat); h.position.y = 2.5; group.add(h);
+        } else if (type === 'r') {
+            mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.2, 3), mat); mesh.position.y = 2; group.add(mesh);
+            const t = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.5, 1.5), mat); t.position.y = 3.5; group.add(t);
+        } else if (type === 'n') {
+            mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.2, 2), mat); mesh.position.y = 1.5; group.add(mesh);
+            const h = new THREE.Mesh(new THREE.BoxGeometry(1, 1.5, 2), mat); h.position.set(0, 3, 0.2); h.rotation.x = -0.5; group.add(h);
+        } else if (type === 'b') {
+            mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.2, 3.5), mat); mesh.position.y = 2.25; group.add(mesh);
+            const s = new THREE.Mesh(new THREE.SphereGeometry(0.4), mat); s.position.y = 4.5; group.add(s);
+        } else if (type === 'q') {
+            mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 1.3, 4), mat); mesh.position.y = 2.5; group.add(mesh);
+            const c = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 0.5, 10), mat); c.position.y = 4.6; group.add(c);
+        } else if (type === 'k') {
+            mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.4, 5), mat); mesh.position.y = 3; group.add(mesh);
+            const v = new THREE.Mesh(new THREE.BoxGeometry(0.5, 1.8, 0.5), mat); v.position.y = 6; group.add(v);
+        }
+        
+        group.traverse(c => { if(c.isMesh) { c.castShadow = true; c.receiveShadow = true; } });
+        const hitbox = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 1.8, 7, 8), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0 }));
+        hitbox.position.y = 3.5; hitbox.userData = { isHitbox: true }; group.add(hitbox);
+        return group;
+    }
+
+    function createPiece(type, color, square) {
+        const { x, z } = algebraicToCoords(square);
+        const group = getPieceGeometry(type);
+        const mat = new THREE.MeshStandardMaterial({ color: color === 'w' ? COLORS.whitePiece : COLORS.blackPiece, roughness: 0.2, metalness: 0.1 });
+        group.traverse(c => { 
+            if(c.isMesh && !c.userData.isHitbox) c.material = mat; 
+            if(c.userData.isHitbox) c.userData.parentGroup = group; 
+        });
+        const pos = get3DPosition(-x+7, z);
+        group.position.set(pos.x, 0, pos.z);
+        group.userData = { type, color, square };
+        if (color === 'b') group.rotation.y = Math.PI;
+        scene.add(group);
+        pieces.push(group);
+        boardMap[square] = group;
+    }
+
+    function loadPiecesFromFEN(fen) {
+        pieces.forEach(p => scene.remove(p));
+        pieces = []; boardMap = {};
+        const b = game.board();
+        for (let r = 0; r < 8; r++) {
+            for (let f = 0; f < 8; f++) {
+                const p = b[r][f];
+                if (p) createPiece(p.type, p.color, coordsToAlgebraic(f, 7-r));
+            }
+        }
+    }
+
+    
+
+
+function executeMove(piece3D, move) {
+        if (animationRunning || !piece3D || !move) return;
+
+        const from = move.from || piece3D.userData.square;
+        const to = move.to;
+
+        if (!from || !to) {
+            deselect();
+            updateStatusUI();
+            return;
+        }
+
+        const input = {
+            from,
+            to
+        };
+
+        if (move.promotion) {
+            input.promotion = move.promotion;
+        }
+
+        const result = game.move(input);
+
+        if (!result) {
+            console.warn("Illegal move blocked:", input);
+            deselect();
+            updateStatusUI();
+            return;
+        }
+
+        animationRunning = true;
+
+        selectedPiece = null;
+        validMoves = [];
+
+        // Reload from FEN so promotion, en passant, castling, captures are visually correct.
+        loadPiecesFromFEN(game.fen());
+
+        updateHighlights();
+        updateStatusUI();
+
+        window.CHESSAI_CLOCK_TURN = game.turn();
+        window.CHESSAI_CLOCK_GAME_OVER = !!isGameOver;
+
+        if (window.chessClockAfterMove) {
+            window.chessClockAfterMove(result.color);
+        }
+
+        setTimeout(function () {
+            animationRunning = false;
+
+            const modeNow = window.getGameMode ? window.getGameMode() : "ai";
+
+            if (!isGameOver) {
+                if (modeNow === "twoplayer") {
+                    if (window.loadWhiteCoach) {
+                        setTimeout(window.loadWhiteCoach, 250);
+                    }
+                } else if (result.color === "w") {
+                    sendMoveToServer(result.from, result.to);
+                }
+            }
+
+            if (window.loadWhiteCoach) {
+                setTimeout(window.loadWhiteCoach, 350);
+            }
+        }, 90);
+    }
+
+    window.executeMove = executeMove;
+
+    
+
+
+/* INTERNAL_PROMOTION_FIX_START */
+function showPromotionPickerInternal(piece3D, promotionMoves) {
+        if (!piece3D || !promotionMoves || !promotionMoves.length) return;
+
+        let modal = document.getElementById("promotion-modal");
+
+        if (!modal) {
+            modal = document.createElement("div");
+            modal.id = "promotion-modal";
+            modal.innerHTML = `
+                <div id="promotion-box">
+                    <div id="promotion-title">CHOOSE PROMOTION</div>
+                    <div id="promotion-choices"></div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        const choices = document.getElementById("promotion-choices");
+        choices.innerHTML = "";
+
+        const color = piece3D.userData && piece3D.userData.color ? piece3D.userData.color : game.turn();
+
+        const icons = color === "w"
+            ? { q: "♕", r: "♖", b: "♗", n: "♘" }
+            : { q: "♛", r: "♜", b: "♝", n: "♞" };
+
+        const names = {
+            q: "QUEEN",
+            r: "ROOK",
+            b: "BISHOP",
+            n: "KNIGHT"
+        };
+
+        ["q", "r", "b", "n"].forEach(type => {
+            const move = promotionMoves.find(m => m.promotion === type);
+            if (!move) return;
+
+            const btn = document.createElement("button");
+            btn.className = "promo-btn";
+            btn.innerHTML = icons[type] + "<span>" + names[type] + "</span>";
+
+            let used = false;
+
+            function choosePromotion(event) {
+                if (event) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+
+                if (used) return;
+                used = true;
+
+                modal.style.display = "none";
+
+                // Important:
+                // This calls the real chess move function inside the main script.
+                executeMove(piece3D, move);
+            }
+
+            btn.addEventListener("click", choosePromotion);
+            btn.addEventListener("pointerup", choosePromotion);
+
+            choices.appendChild(btn);
+        });
+
+        modal.style.display = "flex";
+    }
+/* INTERNAL_PROMOTION_FIX_END */
+
+function onPointerDown(event) {
+        if (event.cancelable) event.preventDefault();
+
+        const playMode = window.getGameMode ? window.getGameMode() : "ai";
+
+        if (animationRunning || isGameOver) return;
+
+        // VS AI: player controls White only.
+        // 2-player local: current turn controls current color.
+        if (playMode !== "twoplayer" && game.turn() !== "w") return;
+
+        const touch = event.touches && event.touches.length ? event.touches[0] : null;
+        const clientX = touch ? touch.clientX : event.clientX;
+        const clientY = touch ? touch.clientY : event.clientY;
+
+        const rect = renderer.domElement.getBoundingClientRect();
+
+        mouse.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+        mouse.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+
+        raycaster.setFromCamera(mouse, camera);
+
+        const pieceIntersects = raycaster.intersectObjects(pieces, true);
+        const tileIntersects = raycaster.intersectObjects(tiles, true);
+
+        let hitPiece = null;
+        let hitTile = null;
+
+        for (const intersect of pieceIntersects) {
+            let cur = intersect.object;
+
+            while (cur) {
+                if (cur.userData && cur.userData.parentGroup) {
+                    hitPiece = cur.userData.parentGroup;
+                    break;
+                }
+
+                if (cur.userData && cur.userData.square && cur.userData.color) {
+                    hitPiece = cur;
+                    break;
+                }
+
+                cur = cur.parent;
+            }
+
+            if (hitPiece) break;
+        }
+
+        if (tileIntersects.length) {
+            hitTile = tileIntersects[0].object;
+        }
+
+        // If tapping own current-turn piece, select/switch selected piece.
+        if (hitPiece && hitPiece.userData.color === game.turn()) {
+            selectPiece(hitPiece);
+            return;
+        }
+
+        // If no selected piece yet, do nothing.
+        if (!selectedPiece) return;
+
+        let target = null;
+
+        // Enemy piece capture.
+        if (hitPiece && hitPiece.userData.color !== selectedPiece.userData.color) {
+            target = hitPiece.userData.square;
+        }
+
+        // Empty board square.
+        if (!target && hitTile && hitTile.userData) {
+            target = coordsToAlgebraic(-hitTile.userData.x + 7, hitTile.userData.z);
+        }
+
+        if (!target) {
+            deselect();
+            return;
+        }
+
+        const legalMoves = game.moves({
+            square: selectedPiece.userData.square,
+            verbose: true
+        });
+
+        validMoves = legalMoves;
+
+        const matchingMoves = legalMoves.filter(m => m.to === target);
+
+        if (!matchingMoves.length) {
+            deselect();
+            return;
+        }
+
+        // Promotion: show choice if there are multiple promotion options.
+        const promotionMoves = matchingMoves.filter(m => m.promotion);
+
+        if (promotionMoves.length > 1) {
+            showPromotionPickerInternal(selectedPiece, promotionMoves);
+            return;
+        }
+
+        executeMove(selectedPiece, matchingMoves[0]);
+    }
+
+    
+function selectPiece(p) {
+        deselect();
+
+        selectedPiece = p;
+
+        if (selectedPiece.userData.originalY === undefined) {
+            selectedPiece.userData.originalY = selectedPiece.position.y;
+        }
+
+        selectedPiece.position.y = selectedPiece.userData.originalY + 0.45;
+
+        validMoves = game.moves({
+            square: p.userData.square,
+            verbose: true
+        });
+
+        updateHighlights();
+    }
+
+    
+function deselect() {
+        if (selectedPiece) {
+            const originalY = selectedPiece.userData.originalY;
+            selectedPiece.position.y = originalY !== undefined ? originalY : 0;
+        }
+
+        selectedPiece = null;
+        validMoves = [];
+
+        updateHighlights();
+    }
+
+    
+function updateHighlights() {
+        tiles.forEach(t => {
+            const isWhite = (t.userData.x + t.userData.z) % 2 === 0;
+
+            if (t.material && t.material.color) {
+                t.material.color.setHex(isWhite ? COLORS.whiteTile : COLORS.blackTile);
+            }
+
+            if (t.material && t.material.emissive) {
+                t.material.emissive.setHex(0x000000);
+                t.material.emissiveIntensity = 0.25;
+            }
+
+            t.position.y = 0;
+        });
+
+        // Highlight current king if in check.
+        if (game.in_check && game.in_check()) {
+            const king = pieces.find(p3d =>
+                p3d.userData.type === "k" &&
+                p3d.userData.color === game.turn()
+            );
+
+            if (king) {
+                const coords = algebraicToCoords(king.userData.square);
+                const kingTile = tiles.find(tile =>
+                    tile.userData.x === (-coords.x + 7) &&
+                    tile.userData.z === coords.z
+                );
+
+                if (kingTile && kingTile.material && kingTile.material.emissive) {
+                    kingTile.material.emissive.setHex(COLORS.kingCheck);
+                    kingTile.material.emissiveIntensity = 1.25;
+                    kingTile.position.y = 0.05;
+                }
+            }
+        }
+
+        // Highlight legal moves for selected piece.
+        validMoves.forEach(m => {
+            const coords = algebraicToCoords(m.to);
+
+            const tile = tiles.find(t =>
+                t.userData.x === (-coords.x + 7) &&
+                t.userData.z === coords.z
+            );
+
+            if (!tile) return;
+
+            const color = m.captured ? COLORS.captureMove : COLORS.validMove;
+
+            if (tile.material && tile.material.emissive) {
+                tile.material.emissive.setHex(color);
+                tile.material.emissiveIntensity = m.captured ? 1.4 : 1.05;
+            }
+
+            if (tile.material && tile.material.color) {
+                tile.material.color.setHex(color);
+            }
+
+            tile.position.y = 0.08;
+        });
+    }
+
+    function updateStatusUI() {
+
+        /* CHESSAI_FINAL_LIVE_FEN_STABLE */
+        try {
+            window.CHESSAI_LIVE_FEN = game.fen();
+            window.CHESSAI_LIVE_TURN = game.turn();
+            window.CHESSAI_LIVE_GAME_OVER = !!isGameOver;
+            window.CHESSAI_CLOCK_TURN = game.turn();
+        } catch (e) {}
+    
+
+
+        /* CHESSAI_LIVE_POSITION_SNAPSHOT */
+        try {
+            if (typeof game !== "undefined" && game && game.fen) {
+                window.CHESSAI_LIVE_FEN = game.fen();
+                window.CHESSAI_LIVE_TURN = game.turn();
+                window.CHESSAI_LIVE_GAME_OVER = !!isGameOver;
+            }
+        } catch (e) {}
+    
+
+        const el = document.getElementById('turn-indicator');
+        el.classList.remove('check-alert');
+        if (game.in_checkmate()) {
+            isGameOver = true;
+            el.innerText = `CHECKMATE! ${game.turn() === 'w' ? 'BLACK' : 'WHITE'} WINS`;
+            el.className = 'check-alert';
+        } else if (game.in_draw()) {
+            isGameOver = true;
+            el.innerText = "DRAW";
+        } else {
+            const turn = game.turn();
+            window.CHESSAI_CLOCK_TURN = turn;
+            window.CHESSAI_CLOCK_GAME_OVER = !!isGameOver;
+            el.innerText = (turn === 'w' ? "WHITE" : "BLACK") + "'S TURN" + (game.in_check() ? " (CHECK)" : "");
+            el.className = turn === 'w' ? 'turn-w' : 'turn-b';
+            if(game.in_check()) el.classList.add('check-alert');
+        }
+        updateHighlights();
+        chessaiAfterStatusUpdate();
+    }
+
+    function onWindowResize() {
+        camera.aspect = window.innerWidth / window.innerHeight;
+        camera.fov = camera.aspect < 1 ? 70 : 45;
+        camera.updateProjectionMatrix();
+        renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    function init() {
+        scene = new THREE.Scene(); 
+        scene.background = new THREE.Color(0x0a0a0a);
+        scene.fog = new THREE.Fog(0x0a0a0a, 40, 120);
+
+        const aspect = window.innerWidth / window.innerHeight;
+        camera = new THREE.PerspectiveCamera(aspect < 1 ? 70 : 45, aspect, 1, 1000);
+        camera.position.set(0, 60, -5);
+
+        renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: "high-performance" });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
+        renderer.shadowMap.enabled = false;
+        document.getElementById('game-container').appendChild(renderer.domElement);
+
+        controls = new OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.maxPolarAngle = Math.PI / 2.1;
+        controls.minDistance = 20;
+        controls.maxDistance = 80;
+
+        scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+        const spotLight = new THREE.SpotLight(0xffffff, 1200);
+        spotLight.position.set(20, 50, 20);
+        spotLight.castShadow = true;
+        scene.add(spotLight);
+        scene.add(new THREE.PointLight(0xc9a66b, 400));
+
+        const tileGeo = new THREE.BoxGeometry(TILE_SIZE, 0.8, TILE_SIZE);
+        for (let x = 0; x < 8; x++) {
+            for (let z = 0; z < 8; z++) {
+                const tile = new THREE.Mesh(tileGeo, new THREE.MeshStandardMaterial({ 
+                    color: (x+z)%2===0 ? COLORS.whiteTile : COLORS.blackTile,
+                    roughness: 0.7, metalness: 0.1
+                }));
+                const pos = get3DPosition(x, z); 
+                tile.position.set(pos.x, -0.4, pos.z);
+                tile.receiveShadow = true;
+                tile.userData = { isTile: true, x, z }; 
+                scene.add(tile); 
+                tiles.push(tile);
+            }
+        }
+
+        raycaster = new THREE.Raycaster(); mouse = new THREE.Vector2();
+        renderer.domElement.addEventListener('pointerdown', onPointerDown);
+        document.getElementById('reset-btn').addEventListener('click', window.resetGame);
+        setupDifficultyUI();
+        setupThemeUI();
+        setupTrainerButtons();
+        chessaiSetupAppPolishFeatures();
+        window.addEventListener('resize', onWindowResize);
+
+        loadPiecesFromFEN(game.fen());
+        initializeGame();
+
+        function animate(t) { requestAnimationFrame(animate); TWEEN.update(t); controls.update(); renderer.render(scene, camera); }
+        animate();
+    }
+
+/* CHESSAI_APP_POLISH_FEATURES_START */
+let chessaiFinalResult = null;
+let chessaiDrawOfferBy = null;
+let chessaiBoardFlipped = false;
+let chessaiStatsSavedForResult = false;
+
+function chessaiSideName(color) {
+        return color === "w" ? "White" : "Black";
+    }
+
+function chessaiOtherSide(color) {
+        return color === "w" ? "Black" : "White";
+    }
+
+function chessaiSafeCall(obj, name) {
+        try {
+            return !!(obj && typeof obj[name] === "function" && obj[name]());
+        } catch (e) {
+            return false;
+        }
+    }
+
+function chessaiDrawReason() {
+        if (chessaiSafeCall(game, "in_stalemate") || chessaiSafeCall(game, "isStalemate")) {
+            return "Draw by stalemate";
+        }
+
+        if (chessaiSafeCall(game, "in_threefold_repetition") || chessaiSafeCall(game, "isThreefoldRepetition")) {
+            return "Draw by threefold repetition";
+        }
+
+        if (chessaiSafeCall(game, "insufficient_material") || chessaiSafeCall(game, "isInsufficientMaterial")) {
+            return "Draw by insufficient material";
+        }
+
+        try {
+            const fenParts = game.fen().split(" ");
+            const halfMoveClock = Number(fenParts[4] || 0);
+            if (halfMoveClock >= 100) return "Draw by 50-move rule";
+        } catch (e) {}
+
+        return "Draw by chess rule";
+    }
+
+function chessaiBuildCurrentResult() {
+        if (chessaiFinalResult) return chessaiFinalResult;
+
+        if (chessaiSafeCall(game, "in_checkmate") || chessaiSafeCall(game, "isCheckmate")) {
+            const winner = chessaiOtherSide(game.turn());
+            return {
+                type: "checkmate",
+                title: winner + " wins",
+                detail: "Checkmate. The king is attacked and has no legal escape.",
+                winner
+            };
+        }
+
+        if (chessaiSafeCall(game, "in_draw") || chessaiSafeCall(game, "isDraw")) {
+            return {
+                type: "draw",
+                title: "Draw",
+                detail: chessaiDrawReason() + ".",
+                winner: ""
+            };
+        }
+
+        return null;
+    }
+
+function chessaiEnsureResultModal() {
+        if (document.getElementById("chessai-result-modal")) return;
+
+        const modal = document.createElement("div");
+        modal.id = "chessai-result-modal";
+        modal.className = "modal-overlay";
+        modal.innerHTML = `
+            <div class="modal-box" style="border-color: var(--primary);">
+                <div id="chessai-result-title" class="chessai-result-title">Game Over</div>
+                <p id="chessai-result-detail" class="chessai-result-detail"></p>
+                <button id="chessai-result-review-btn" class="close-btn" type="button">REVIEW / MOVES</button>
+                <button id="chessai-result-new-btn" class="close-btn" type="button" style="margin-top: 8px;">NEW MATCH</button>
+                <button class="close-btn" type="button" style="margin-top: 8px;" onclick="closeModal('chessai-result-modal')">CLOSE</button>
+            </div>
+        `;
+
+        document.body.appendChild(modal);
+
+        document.getElementById("chessai-result-new-btn").addEventListener("click", function () {
+            closeModal("chessai-result-modal");
+            window.resetGame();
+        });
+
+        document.getElementById("chessai-result-review-btn").addEventListener("click", function () {
+            closeModal("chessai-result-modal");
+            chessaiShowMoveHistory();
+        });
+    }
+
+function chessaiEnsureMovesModal() {
+        if (document.getElementById("chessai-moves-modal")) return;
+
+        const modal = document.createElement("div");
+        modal.id = "chessai-moves-modal";
+        modal.className = "modal-overlay";
+        modal.innerHTML = `
+            <div class="modal-box" style="border-color: var(--primary);">
+                <h2>MOVES / PGN</h2>
+                <p id="chessai-moves-summary">Move history for this game.</p>
+                <div id="chessai-move-history-box"></div>
+                <textarea id="pgn-output" readonly></textarea>
+                <button id="chessai-copy-pgn-btn" class="close-btn" type="button">COPY PGN</button>
+                <button class="close-btn" type="button" style="margin-top: 8px;" onclick="closeModal('chessai-moves-modal')">BACK TO GAME</button>
+            </div>
+        `;
+
+        document.body.appendChild(modal);
+
+        document.getElementById("chessai-copy-pgn-btn").addEventListener("click", async function () {
+            const box = document.getElementById("pgn-output");
+            const text = box.value || "";
+
+            try {
+                await navigator.clipboard.writeText(text);
+                document.getElementById("chessai-moves-summary").innerText = "PGN copied to clipboard.";
+            } catch (e) {
+                box.focus();
+                box.select();
+                document.getElementById("chessai-moves-summary").innerText = "Clipboard blocked. Select the PGN text manually and copy it.";
+            }
+        });
+    }
+
+function chessaiGetPgnText() {
+        try {
+            if (game && typeof game.pgn === "function") {
+                const pgn = game.pgn();
+                if (pgn && pgn.trim()) return pgn;
+            }
+        } catch (e) {}
+
+        try {
+            return game.history().join(" ");
+        } catch (e) {
+            return "";
+        }
+    }
+
+function chessaiBuildMoveHistoryHtml() {
+        let history = [];
+
+        try {
+            history = game.history();
+        } catch (e) {
+            history = [];
+        }
+
+        if (!history.length) {
+            return "<p>No moves yet.</p>";
+        }
+
+        let html = '<table id="move-history-table"><thead><tr><th>#</th><th>White</th><th>Black</th></tr></thead><tbody>';
+
+        for (let i = 0; i < history.length; i += 2) {
+            html += "<tr>";
+            html += "<td>" + ((i / 2) + 1) + "</td>";
+            html += "<td>" + (history[i] || "") + "</td>";
+            html += "<td>" + (history[i + 1] || "") + "</td>";
+            html += "</tr>";
+        }
+
+        html += "</tbody></table>";
+        return html;
+    }
+
+function chessaiShowMoveHistory() {
+        chessaiEnsureMovesModal();
+
+        const history = game.history ? game.history() : [];
+
+        document.getElementById("chessai-moves-summary").innerText =
+            history.length ? ("Total half-moves: " + history.length) : "No moves yet.";
+
+        document.getElementById("chessai-move-history-box").innerHTML = chessaiBuildMoveHistoryHtml();
+        document.getElementById("pgn-output").value = chessaiGetPgnText();
+
+        openModal("chessai-moves-modal");
+    }
+
+function chessaiSaveResultStats(result) {
+        if (chessaiStatsSavedForResult || !result) return;
+        chessaiStatsSavedForResult = true;
+
+        try {
+            const key = "chessai_local_stats_v1";
+            const stats = JSON.parse(localStorage.getItem(key) || "{}");
+
+            stats.totalGames = (stats.totalGames || 0) + 1;
+            stats.wins = stats.wins || 0;
+            stats.losses = stats.losses || 0;
+            stats.draws = stats.draws || 0;
+            stats.currentStreak = stats.currentStreak || 0;
+            stats.bestStreak = stats.bestStreak || 0;
+
+            if (result.type === "draw") {
+                stats.draws += 1;
+            } else if (result.winner === "White") {
+                stats.wins += 1;
+                stats.currentStreak += 1;
+                stats.bestStreak = Math.max(stats.bestStreak, stats.currentStreak);
+            } else if (result.winner === "Black") {
+                stats.losses += 1;
+                stats.currentStreak = 0;
+            }
+
+            localStorage.setItem(key, JSON.stringify(stats));
+
+            if (window.refreshStatsMini) {
+                setTimeout(window.refreshStatsMini, 150);
+            }
+        } catch (e) {}
+    }
+
+function chessaiShowResult(result) {
+        if (!result) return;
+
+        chessaiEnsureResultModal();
+
+        document.getElementById("chessai-result-title").innerText = result.title || "Game Over";
+        document.getElementById("chessai-result-detail").innerText = result.detail || "";
+
+        openModal("chessai-result-modal");
+    }
+
+function chessaiSetStatusForResult(result) {
+        const el = document.getElementById("turn-indicator");
+        if (!el || !result) return;
+
+        el.classList.remove("turn-w", "turn-b", "check-alert");
+
+        if (result.type === "draw") {
+            el.innerText = "DRAW";
+            el.className = "turn-w";
+        } else {
+            el.innerText = String(result.title || "GAME OVER").toUpperCase();
+            el.className = "check-alert";
+        }
+    }
+
+function chessaiFinalizeGame(result) {
+        if (!result) return;
+
+        chessaiFinalResult = result;
+        isGameOver = true;
+        window.CHESSAI_LIVE_GAME_OVER = true;
+        window.CHESSAI_CLOCK_GAME_OVER = true;
+
+        chessaiSetStatusForResult(result);
+        chessaiSaveResultStats(result);
+        chessaiShowResult(result);
+
+        if (window.loadWhiteCoach) {
+            setTimeout(window.loadWhiteCoach, 250);
+        }
+    }
+
+function chessaiAfterStatusUpdate() {
+        try {
+            const result = chessaiBuildCurrentResult();
+
+            if (result) {
+                if (!chessaiFinalResult) {
+                    chessaiFinalizeGame(result);
+                } else {
+                    chessaiSetStatusForResult(chessaiFinalResult);
+                }
+            }
+        } catch (e) {}
+
+        try {
+            if (window.CHESSAI_REFRESH_POLISH_UI) {
+                window.CHESSAI_REFRESH_POLISH_UI();
+            }
+        } catch (e) {}
+    }
+
+function chessaiResign() {
+        if (isGameOver) return;
+
+        const loser = chessaiSideName(game.turn());
+        const winner = chessaiOtherSide(game.turn());
+
+        if (!window.confirm(loser + " resigns?")) return;
+
+        chessaiFinalizeGame({
+            type: "resign",
+            title: winner + " wins",
+            detail: loser + " resigned.",
+            winner
+        });
+    }
+
+function chessaiOfferOrClaimDraw() {
+        if (isGameOver) return;
+
+        if (chessaiSafeCall(game, "in_draw") || chessaiSafeCall(game, "isDraw")) {
+            chessaiFinalizeGame({
+                type: "draw",
+                title: "Draw",
+                detail: chessaiDrawReason() + ".",
+                winner: ""
+            });
+            return;
+        }
+
+        const mode = window.getGameMode ? window.getGameMode() : "ai";
+        const side = game.turn();
+
+        if (mode !== "twoplayer") {
+            showMoveError("Draw is not legally available yet. In VS AI mode, draw can only be claimed when the position is already a legal draw.");
+            return;
+        }
+
+        if (!chessaiDrawOfferBy) {
+            chessaiDrawOfferBy = side;
+            showMoveError(chessaiSideName(side) + " offered a draw. The other player can press Draw Offer to accept.");
+            return;
+        }
+
+        if (chessaiDrawOfferBy === side) {
+            showMoveError("Draw offer is waiting for " + chessaiOtherSide(side) + " to accept.");
+            return;
+        }
+
+        chessaiFinalizeGame({
+            type: "draw",
+            title: "Draw",
+            detail: "Draw agreed by both players.",
+            winner: ""
+        });
+    }
+
+function chessaiUndoMove() {
+        if (animationRunning) return;
+
+        const mode = window.getGameMode ? window.getGameMode() : "ai";
+        const undos = mode === "twoplayer" ? 1 : (game.turn() === "w" ? 2 : 1);
+
+        let didUndo = false;
+
+        for (let i = 0; i < undos; i++) {
+            const undone = game.undo();
+            if (undone) didUndo = true;
+        }
+
+        if (!didUndo) {
+            showMoveError("No move to undo.");
+            return;
+        }
+
+        isGameOver = false;
+        chessaiFinalResult = null;
+        chessaiDrawOfferBy = null;
+        chessaiStatsSavedForResult = false;
+        window.CHESSAI_CLOCK_GAME_OVER = false;
+        window.CHESSAI_LIVE_GAME_OVER = false;
+
+        loadPiecesFromFEN(game.fen());
+        deselect();
+        updateStatusUI();
+
+        if (window.loadWhiteCoach) {
+            setTimeout(window.loadWhiteCoach, 250);
+        }
+    }
+
+function chessaiFlipBoard() {
+        chessaiBoardFlipped = !chessaiBoardFlipped;
+
+        try {
+            scene.rotation.y = chessaiBoardFlipped ? Math.PI : 0;
+            controls.update();
+        } catch (e) {}
+
+        const btn = document.getElementById("chessai-flip-btn");
+        if (btn) btn.innerText = chessaiBoardFlipped ? "UNFLIP" : "FLIP";
+    }
+
+function chessaiCopyPgn() {
+        chessaiShowMoveHistory();
+
+        setTimeout(function () {
+            const btn = document.getElementById("chessai-copy-pgn-btn");
+            if (btn) btn.click();
+        }, 150);
+    }
+
+function chessaiSetupAppPolishFeatures() {
+        chessaiEnsureResultModal();
+        chessaiEnsureMovesModal();
+
+        if (!document.getElementById("chessai-polish-controls")) {
+            const panel = document.createElement("div");
+            panel.id = "chessai-polish-controls";
+            panel.innerHTML = `
+                <button id="chessai-history-btn" type="button">Moves</button>
+                <button id="chessai-pgn-btn" type="button">PGN</button>
+                <button id="chessai-undo-btn" type="button">Undo</button>
+                <button id="chessai-flip-btn" type="button">Flip</button>
+                <button id="chessai-draw-btn" type="button" class="gold">Draw Offer</button>
+                <button id="chessai-resign-btn" type="button" class="danger">Resign</button>
+            `;
+
+            const toolsPage = document.getElementById("cleanToolsPage");
+            const quickActions = document.getElementById("quick-actions");
+            const trainerTools = document.getElementById("trainer-tools");
+
+            if (toolsPage) {
+                toolsPage.appendChild(panel);
+            } else if (quickActions && quickActions.parentElement) {
+                quickActions.parentElement.insertBefore(panel, quickActions);
+            } else if (trainerTools) {
+                trainerTools.appendChild(panel);
+            } else {
+                document.body.appendChild(panel);
+            }
+
+            document.getElementById("chessai-history-btn").addEventListener("click", chessaiShowMoveHistory);
+            document.getElementById("chessai-pgn-btn").addEventListener("click", chessaiCopyPgn);
+            document.getElementById("chessai-undo-btn").addEventListener("click", chessaiUndoMove);
+            document.getElementById("chessai-flip-btn").addEventListener("click", chessaiFlipBoard);
+            document.getElementById("chessai-draw-btn").addEventListener("click", chessaiOfferOrClaimDraw);
+            document.getElementById("chessai-resign-btn").addEventListener("click", chessaiResign);
+        }
+
+        window.CHESSAI_REFRESH_POLISH_UI = function () {
+            const history = game.history ? game.history() : [];
+            const summary = document.getElementById("chessai-moves-summary");
+            if (summary && document.getElementById("chessai-moves-modal").style.display === "flex") {
+                summary.innerText = history.length ? ("Total half-moves: " + history.length) : "No moves yet.";
+                document.getElementById("chessai-move-history-box").innerHTML = chessaiBuildMoveHistoryHtml();
+                document.getElementById("pgn-output").value = chessaiGetPgnText();
+            }
+        };
+
+        if (!window.CHESSAI_SHOW_ERROR_WRAPPED) {
+            window.CHESSAI_SHOW_ERROR_WRAPPED = true;
+            const originalShowMoveError = showMoveError;
+
+            window.showMoveError = function (msg) {
+                msg = String(msg || "");
+
+                if (msg.toLowerCase().includes("lost on time")) {
+                    const loser = msg.toLowerCase().includes("white") ? "White" : "Black";
+                    const winner = loser === "White" ? "Black" : "White";
+
+                    chessaiFinalizeGame({
+                        type: "timeout",
+                        title: winner + " wins",
+                        detail: loser + " lost on time.",
+                        winner
+                    });
+
+                    return;
+                }
+
+                originalShowMoveError(msg);
+            };
+        }
+    }
+
+const chessaiOriginalResetGame = window.resetGame;
+window.resetGame = async function () {
+        chessaiFinalResult = null;
+        chessaiDrawOfferBy = null;
+        chessaiStatsSavedForResult = false;
+        window.CHESSAI_CLOCK_GAME_OVER = false;
+        window.CHESSAI_LIVE_GAME_OVER = false;
+
+        const result = await chessaiOriginalResetGame.apply(this, arguments);
+
+        isGameOver = false;
+        chessaiFinalResult = null;
+        loadPiecesFromFEN(game.fen());
+        deselect();
+        updateStatusUI();
+
+        if (window.resetChessClock) window.resetChessClock();
+        if (window.loadWhiteCoach) setTimeout(window.loadWhiteCoach, 250);
+
+        return result;
+    };
+/* CHESSAI_APP_POLISH_FEATURES_END */
+
+    window.onload = init;
+</script>
+
+<script>
+/* MOBILE_CLEAN_LAYOUT_SCRIPT_START */
+(function () {
+    if (window.CHESSAI_CLEAN_LAYOUT_READY) return;
+    window.CHESSAI_CLEAN_LAYOUT_READY = true;
+
+    function createCleanLayout() {
+        if (document.getElementById("cleanMobileSheet")) return;
+
+        const fab = document.createElement("div");
+        fab.id = "cleanFabStack";
+        fab.innerHTML = `
+            <button id="cleanToolsBtn" class="clean-fab">Tools</button>
+            <button id="cleanCoachBtn" class="clean-fab secondary">Coach</button>
+        `;
+
+        const backdrop = document.createElement("div");
+        backdrop.id = "cleanSheetBackdrop";
+
+        const sheet = document.createElement("section");
+        sheet.id = "cleanMobileSheet";
+        sheet.innerHTML = `
+            <div class="clean-sheet-handle"></div>
+            <div class="clean-sheet-header">
+                <h3 id="cleanSheetTitle">Tools</h3>
+                <button id="cleanCloseSheet" type="button">✕</button>
+            </div>
+            <div id="cleanToolsPage" class="clean-sheet-page active"></div>
+            <div id="cleanCoachPage" class="clean-sheet-page"></div>
+        `;
+
+        document.body.appendChild(fab);
+        document.body.appendChild(backdrop);
+        document.body.appendChild(sheet);
+
+        const toolsPage = document.getElementById("cleanToolsPage");
+        const coachPage = document.getElementById("cleanCoachPage");
+
+        const difficultyPanel = document.getElementById("difficulty-panel");
+        const themePanel = document.getElementById("theme-panel");
+        const coachCard = document.getElementById("coach-card");
+        const quickActions = document.getElementById("quick-actions");
+        const miniStats = document.getElementById("mini-stats");
+
+        if (difficultyPanel) toolsPage.appendChild(difficultyPanel);
+        if (themePanel) toolsPage.appendChild(themePanel);
+
+        if (coachCard) coachPage.appendChild(coachCard);
+        if (quickActions) coachPage.appendChild(quickActions);
+        if (miniStats) coachPage.appendChild(miniStats);
+
+        const openToolsBtn = document.getElementById("cleanToolsBtn");
+        const openCoachBtn = document.getElementById("cleanCoachBtn");
+        const closeBtn = document.getElementById("cleanCloseSheet");
+        const title = document.getElementById("cleanSheetTitle");
+
+        function openSheet(mode) {
+            sheet.classList.add("open");
+            backdrop.classList.add("open");
+
+            if (mode === "coach") {
+                title.innerText = "Coach";
+                toolsPage.classList.remove("active");
+                coachPage.classList.add("active");
+            } else {
+                title.innerText = "Tools";
+                coachPage.classList.remove("active");
+                toolsPage.classList.add("active");
+            }
+        }
+
+        function closeSheet() {
+            sheet.classList.remove("open");
+            backdrop.classList.remove("open");
+        }
+
+        openToolsBtn.addEventListener("click", function () {
+            openSheet("tools");
+        });
+
+        openCoachBtn.addEventListener("click", function () {
+            openSheet("coach");
+        });
+
+        closeBtn.addEventListener("click", closeSheet);
+        backdrop.addEventListener("click", closeSheet);
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", createCleanLayout);
+    } else {
+        createCleanLayout();
+    }
+})();
+ /* MOBILE_CLEAN_LAYOUT_SCRIPT_END */
+</script>
+
+
+<script>
+/* WHITE_COACH_UI_SCRIPT_START */
+(function () {
+    if (window.CHESSAI_WHITE_COACH_UI_READY) return;
+    window.CHESSAI_WHITE_COACH_UI_READY = true;
+
+    function setText(id, value) {
+        const el = document.getElementById(id);
+        if (el) el.innerText = value || "";
+    }
+
+    window.renderWhiteCoach = function (coach) {
+        const card = document.getElementById("coach-card");
+        if (!card || !coach) return;
+
+        card.classList.remove("best", "good", "mistake", "blunder");
+        card.classList.add("whitecoach");
+
+        setText("coach-label", coach.label || "WHITE COACH");
+        setText("coach-title", coach.title || "White to move");
+
+        let message = "";
+        message += "Plan: " + (coach.plan || coach.message || "Find a safe improving move.") + "\n";
+        message += "Danger: " + (coach.danger || "Check for threats before moving.");
+
+        setText("coach-message", message);
+
+        let bottom = "";
+
+        if (coach.bestMove) {
+            bottom += "Suggested: " + coach.bestMove;
+            if (coach.bestSan) bottom += " (" + coach.bestSan + ")";
+            bottom += "\n";
+        }
+
+        if (typeof coach.material === "number") {
+            if (coach.material > 0) bottom += "Material: White +" + coach.material;
+            else if (coach.material < 0) bottom += "Material: White " + coach.material;
+            else bottom += "Material: Equal";
+        }
+
+        setText("coach-best", bottom);
+    };
+
+    window.loadWhiteCoach = async function () {
+        try {
+            const res = await fetch("/coach", { credentials: "include" });
+            const coach = await res.json();
+            window.renderWhiteCoach(coach);
+        } catch (e) {
+            setText("coach-label", "WHITE COACH");
+            setText("coach-title", "Coach unavailable");
+            setText("coach-message", "I could not read the current board position yet.");
+            setText("coach-best", "");
+        }
+    };
+
+    const oldUpdateCoachUI = window.updateCoachUI;
+    window.updateCoachUI = function (coach) {
+        if (oldUpdateCoachUI) oldUpdateCoachUI(coach);
+
+        setTimeout(function () {
+            if (window.loadWhiteCoach) window.loadWhiteCoach();
+        }, 1200);
+    };
+
+    const oldResetCoachUI = window.resetCoachUI;
+    window.resetCoachUI = function () {
+        if (oldResetCoachUI) oldResetCoachUI();
+
+        setTimeout(function () {
+            if (window.loadWhiteCoach) window.loadWhiteCoach();
+        }, 350);
+    };
+
+    function attachCoachRefresh() {
+        const coachBtn = document.getElementById("cleanCoachBtn");
+        if (coachBtn) {
+            coachBtn.addEventListener("click", function () {
+                setTimeout(function () {
+                    if (window.loadWhiteCoach) window.loadWhiteCoach();
+                }, 100);
+            });
+        }
+
+        setTimeout(function () {
+            if (window.loadWhiteCoach) window.loadWhiteCoach();
+        }, 900);
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", attachCoachRefresh);
+    } else {
+        attachCoachRefresh();
+    }
+})();
+ /* WHITE_COACH_UI_SCRIPT_END */
+</script>
+
+
+<script>
+/* SMART_COACH_2P_UI_SCRIPT_START */
+(function () {
+    if (window.CHESSAI_SMART_COACH_2P_UI_READY) return;
+    window.CHESSAI_SMART_COACH_2P_UI_READY = true;
+
+    const GAME_MODE_KEY = "chessai_game_mode_v1";
+
+    window.getGameMode = function () {
+        const select = document.getElementById("game-mode-select");
+        const value = select ? select.value : localStorage.getItem(GAME_MODE_KEY);
+
+        if (value === "twoplayer") return "twoplayer";
+        return "ai";
+    };
+
+    function setText(id, value) {
+        const el = document.getElementById(id);
+        if (el) el.innerText = value || "";
+    }
+
+    function ensureGameModePanel() {
+        if (document.getElementById("game-mode-panel")) return;
+
+        const panel = document.createElement("div");
+        panel.id = "game-mode-panel";
+        panel.innerHTML = `
+            <div id="game-mode-title">GAME MODE</div>
+            <select id="game-mode-select" aria-label="Game Mode">
+                <option value="ai">VS AI</option>
+                <option value="twoplayer">2 PLAYERS LOCAL</option>
+            </select>
+            <div id="game-mode-caption">VS AI: You play White. AI plays Black.</div>
+        `;
+
+        const cleanTools = document.getElementById("cleanToolsPage");
+        const difficultyPanel = document.getElementById("difficulty-panel");
+        const trainerTools = document.getElementById("trainer-tools");
+
+        if (cleanTools) {
+            cleanTools.insertBefore(panel, cleanTools.firstChild);
+        } else if (difficultyPanel && difficultyPanel.parentElement) {
+            difficultyPanel.parentElement.insertBefore(panel, difficultyPanel);
+        } else if (trainerTools) {
+            trainerTools.insertBefore(panel, trainerTools.firstChild);
+        } else {
+            document.body.appendChild(panel);
+        }
+
+        setupGameModePanel();
+    }
+
+    function setupGameModePanel() {
+        const select = document.getElementById("game-mode-select");
+        const caption = document.getElementById("game-mode-caption");
+        const difficultyPanel = document.getElementById("difficulty-panel");
+
+        if (!select) return;
+
+        const saved = localStorage.getItem(GAME_MODE_KEY) || "ai";
+        select.value = saved === "twoplayer" ? "twoplayer" : "ai";
+
+        function refresh() {
+            const mode = window.getGameMode();
+            localStorage.setItem(GAME_MODE_KEY, mode);
+
+            if (caption) {
+                caption.innerText = mode === "twoplayer"
+                    ? "2 Players: White and Black take turns on one phone."
+                    : "VS AI: You play White. AI plays Black.";
+            }
+
+            if (difficultyPanel) {
+                difficultyPanel.style.opacity = mode === "twoplayer" ? "0.45" : "1";
+            }
+
+            if (window.loadWhiteCoach) {
+                setTimeout(window.loadWhiteCoach, 250);
+            }
+        }
+
+        refresh();
+
+        select.addEventListener("change", async function () {
+            refresh();
+
+            if (window.resetGame) {
+                await window.resetGame();
+            }
+        });
+    }
+
+    window.renderWhiteCoach = function (coach) {
+        const card = document.getElementById("coach-card");
+        if (!card || !coach) return;
+
+        card.classList.remove("best", "good", "mistake", "blunder", "whitecoach");
+        card.classList.add("beginnercoach");
+
+        setText("coach-label", coach.label || "COACH");
+        setText("coach-title", coach.title || "Suggested move");
+
+        let message = "";
+
+        if (coach.bestMove) {
+            message += "Suggested move: " + coach.bestMove;
+            if (coach.bestSan) message += " (" + coach.bestSan + ")";
+            message += "\n\n";
+        }
+
+        message += "Why: " + (coach.why || coach.message || "This move improves your position.") + "\n\n";
+        message += "Plan: " + (coach.plan || "Play safe, improve your pieces, and avoid hanging material.");
+
+        setText("coach-message", message);
+
+        let bottom = "";
+
+        if (coach.warning) {
+            bottom += "Beginner warning: " + coach.warning + "\n\n";
+        }
+
+        if (Array.isArray(coach.steps) && coach.steps.length > 0) {
+            bottom += "Checklist:\n" + coach.steps.join("\n");
+        }
+
+        if (typeof coach.material === "number") {
+            bottom += "\n\n";
+            if (coach.material > 0) bottom += "Material: White +" + coach.material;
+            else if (coach.material < 0) bottom += "Material: White " + coach.material;
+            else bottom += "Material: Equal";
+        }
+
+        if (coach.mode === "twoplayer") {
+            bottom += "\nMode: 2 players on one phone.";
+        }
+
+        setText("coach-best", bottom);
+    };
+
+    window.loadWhiteCoach = async function () {
+        try {
+            const res = await fetch("/coach", { credentials: "include" });
+            const coach = await res.json();
+
+            if (window.renderWhiteCoach) {
+                window.renderWhiteCoach(coach);
+            }
+        } catch (e) {
+            setText("coach-label", "COACH");
+            setText("coach-title", "Coach unavailable");
+            setText("coach-message", "Could not read the board yet.");
+            setText("coach-best", "");
+        }
+    };
+
+    function refreshCoachOnCoachButton() {
+        const coachBtn = document.getElementById("cleanCoachBtn");
+        if (coachBtn) {
+            coachBtn.addEventListener("click", function () {
+                setTimeout(function () {
+                    if (window.loadWhiteCoach) window.loadWhiteCoach();
+                }, 120);
+            });
+        }
+    }
+
+    function boot() {
+        ensureGameModePanel();
+        refreshCoachOnCoachButton();
+
+        setTimeout(function () {
+            if (window.loadWhiteCoach) window.loadWhiteCoach();
+        }, 900);
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", boot);
+    } else {
+        boot();
+    }
+})();
+ /* SMART_COACH_2P_UI_SCRIPT_END */
+</script>
+
+
+<script>
+/* FRONTEND_AI_WORKER_NO_SYNC_START */
+(function () {
+    if (window.CHESSAI_FRONTEND_AI_WORKER_READY) return;
+    window.CHESSAI_FRONTEND_AI_WORKER_READY = true;
+
+    let worker = null;
+    let requestId = 0;
+    const pending = new Map();
+
+    function ensureWorker() {
+        if (worker) return worker;
+
+        worker = new Worker("./ai-worker.js");
+
+        worker.onmessage = function (event) {
+            const data = event.data || {};
+            const item = pending.get(data.id);
+
+            if (!item) return;
+
+            clearTimeout(item.timer);
+            pending.delete(data.id);
+
+            item.resolve(data);
+        };
+
+        worker.onerror = function (err) {
+            console.warn("Frontend AI worker crashed:", err);
+
+            for (const [, item] of pending) {
+                clearTimeout(item.timer);
+                item.resolve({ ok: false, error: "worker crashed" });
+            }
+
+            pending.clear();
+
+            try {
+                worker.terminate();
+            } catch (e) {}
+
+            worker = null;
+        };
+
+        return worker;
+    }
+
+    function localFallbackMove(game) {
+        const legal = game.moves({ verbose: true });
+
+        if (!legal.length) return null;
+
+        const captures = legal.filter(m => m.captured);
+
+        if (captures.length) {
+            captures.sort((a, b) => {
+                const values = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+                return (values[b.captured] || 0) - (values[a.captured] || 0);
+            });
+
+            return captures[0];
+        }
+
+        return legal[Math.floor(Math.random() * legal.length)];
+    }
+
+    window.chooseFrontendAiMove = function (game, difficulty) {
+        return new Promise(resolve => {
+            let aiWorker;
+
+            try {
+                aiWorker = ensureWorker();
+            } catch (e) {
+                resolve(localFallbackMove(game));
+                return;
+            }
+
+            const id = ++requestId;
+
+            const timeoutMs =
+                difficulty === "hard" ? 1800 :
+                difficulty === "medium" ? 900 :
+                500;
+
+            const timer = setTimeout(() => {
+                pending.delete(id);
+                resolve(localFallbackMove(game));
+            }, timeoutMs);
+
+            pending.set(id, {
+                timer,
+                resolve: data => {
+                    if (!data || !data.ok || !data.move) {
+                        resolve(localFallbackMove(game));
+                        return;
+                    }
+
+                    const legal = game.moves({ verbose: true });
+
+                    const move = legal.find(m => {
+                        if (m.from !== data.move.from || m.to !== data.move.to) return false;
+
+                        if (data.move.promotion) {
+                            return (m.promotion || "q") === data.move.promotion;
+                        }
+
+                        return true;
+                    });
+
+                    resolve(move || localFallbackMove(game));
+                }
+            });
+
+            aiWorker.postMessage({
+                id,
+                fen: game.fen(),
+                difficulty: difficulty || "medium"
+            });
+        });
+    };
+})();
+ /* FRONTEND_AI_WORKER_NO_SYNC_END */
+</script>
+
+
+<script>
+/* FULL_CHESS_RULES_AND_CLOCK_SCRIPT_START */
+(function () {
+    if (window.CHESSAI_FULL_RULES_CLOCK_READY) return;
+    window.CHESSAI_FULL_RULES_CLOCK_READY = true;
+
+    const TIME_KEY = "chessai_time_control_v1";
+
+    const TIME_PRESETS = {
+        off: { label: "No timer", base: 0, inc: 0, type: "casual" },
+        bullet1: { label: "Bullet 1+0", base: 60, inc: 0, type: "bullet" },
+        bullet2: { label: "Bullet 2+1", base: 120, inc: 1, type: "bullet" },
+        blitz3: { label: "Blitz 3+2", base: 180, inc: 2, type: "blitz" },
+        blitz5: { label: "Blitz 5+0", base: 300, inc: 0, type: "blitz" },
+        rapid10: { label: "Rapid 10+0", base: 600, inc: 0, type: "rapid" },
+        rapid15: { label: "Rapid 15+10", base: 900, inc: 10, type: "rapid" },
+        classical30: { label: "Classical 30+0", base: 1800, inc: 0, type: "classical" }
+    };
+
+    const clockState = {
+        control: localStorage.getItem(TIME_KEY) || "off",
+        w: 0,
+        b: 0,
+        lastTick: Date.now(),
+        running: false,
+        gameOverByTime: false,
+        hasStarted: false
+    };
+
+    function formatClock(ms) {
+        ms = Math.max(0, Math.ceil(ms / 1000));
+        const m = Math.floor(ms / 60);
+        const s = ms % 60;
+
+        if (m >= 60) {
+            const h = Math.floor(m / 60);
+            const mm = m % 60;
+            return h + ":" + String(mm).padStart(2, "0") + ":" + String(s).padStart(2, "0");
+        }
+
+        return m + ":" + String(s).padStart(2, "0");
+    }
+
+    function ensureClockPanel() {
+        if (!document.getElementById("chess-clock-panel")) {
+            const panel = document.createElement("div");
+            panel.id = "chess-clock-panel";
+            panel.innerHTML = `
+                <div id="white-clock" class="clock-side">WHITE<span id="white-clock-time" class="clock-time">--:--</span></div>
+                <div id="black-clock" class="clock-side">BLACK<span id="black-clock-time" class="clock-time">--:--</span></div>
+            `;
+            document.body.appendChild(panel);
+        }
+
+        if (!document.getElementById("time-control-panel")) {
+            const panel = document.createElement("div");
+            panel.id = "time-control-panel";
+            panel.innerHTML = `
+                <div id="time-control-title">TIME CONTROL</div>
+                <select id="time-control-select" aria-label="Time Control">
+                    <option value="off">NO TIMER</option>
+                    <option value="bullet1">BULLET 1+0</option>
+                    <option value="bullet2">BULLET 2+1</option>
+                    <option value="blitz3">BLITZ 3+2</option>
+                    <option value="blitz5">BLITZ 5+0</option>
+                    <option value="rapid10">RAPID 10+0</option>
+                    <option value="rapid15">RAPID 15+10</option>
+                    <option value="classical30">CLASSICAL 30+0</option>
+                </select>
+                <div id="time-control-caption">Choose timer mode, then reset match.</div>
+            `;
+
+            const cleanTools = document.getElementById("cleanToolsPage");
+            const gameModePanel = document.getElementById("game-mode-panel");
+            const difficultyPanel = document.getElementById("difficulty-panel");
+
+            if (cleanTools) {
+                if (gameModePanel && gameModePanel.parentElement === cleanTools) {
+                    cleanTools.insertBefore(panel, gameModePanel.nextSibling);
+                } else {
+                    cleanTools.insertBefore(panel, cleanTools.firstChild);
+                }
+            } else if (difficultyPanel && difficultyPanel.parentElement) {
+                difficultyPanel.parentElement.insertBefore(panel, difficultyPanel);
+            } else {
+                document.body.appendChild(panel);
+            }
+        }
+
+        const select = document.getElementById("time-control-select");
+        if (select) {
+            select.value = clockState.control;
+
+            select.addEventListener("change", async function () {
+                clockState.control = select.value;
+                localStorage.setItem(TIME_KEY, clockState.control);
+
+                if (window.resetGame) {
+                    await window.resetGame();
+                } else {
+                    window.resetChessClock();
+                }
+            });
+        }
+    }
+
+    function renderClock() {
+        const preset = TIME_PRESETS[clockState.control] || TIME_PRESETS.off;
+        const panel = document.getElementById("chess-clock-panel");
+
+        if (!panel) return;
+
+        panel.style.display = preset.base > 0 ? "flex" : "none";
+
+        const w = document.getElementById("white-clock");
+        const b = document.getElementById("black-clock");
+        const wt = document.getElementById("white-clock-time");
+        const bt = document.getElementById("black-clock-time");
+
+        if (wt) wt.innerText = formatClock(clockState.w);
+        if (bt) bt.innerText = formatClock(clockState.b);
+
+        if (w) w.classList.toggle("active", window.CHESSAI_CLOCK_TURN === "w" && clockState.running);
+        if (b) b.classList.toggle("active", window.CHESSAI_CLOCK_TURN === "b" && clockState.running);
+
+        const caption = document.getElementById("time-control-caption");
+        if (caption) {
+            if (preset.base > 0) {
+                caption.innerText = preset.label + " • " + preset.type.toUpperCase() + " chess";
+            } else {
+                caption.innerText = "Casual mode: no clock pressure.";
+            }
+        }
+    }
+
+    window.resetChessClock = function () {
+        const preset = TIME_PRESETS[clockState.control] || TIME_PRESETS.off;
+        clockState.w = preset.base * 1000;
+        clockState.b = preset.base * 1000;
+        clockState.lastTick = Date.now();
+        clockState.running = false;
+        clockState.hasStarted = false;
+        clockState.gameOverByTime = false;
+
+        renderClock();
+        if (window.positionChessClockPanel) {
+            setTimeout(window.positionChessClockPanel, 50);
+        }
+    };
+
+    window.chessClockAfterMove = function (movedColor) {
+        const preset = TIME_PRESETS[clockState.control] || TIME_PRESETS.off;
+
+        if (preset.base <= 0) return;
+
+        if (movedColor === "w") {
+            clockState.w += preset.inc * 1000;
+        } else if (movedColor === "b") {
+            clockState.b += preset.inc * 1000;
+        }
+
+        clockState.hasStarted = true;
+        clockState.lastTick = Date.now();
+        clockState.running = !clockState.gameOverByTime;
+        window.CHESSAI_CLOCK_GAME_OVER = false;
+
+        renderClock();
+        if (window.positionChessClockPanel) {
+            setTimeout(window.positionChessClockPanel, 30);
+        }
+    };
+
+    setInterval(function () {
+        const preset = TIME_PRESETS[clockState.control] || TIME_PRESETS.off;
+
+        if (preset.base <= 0 || !clockState.running || clockState.gameOverByTime) {
+            renderClock();
+            return;
+        }
+
+        if (window.CHESSAI_CLOCK_GAME_OVER) {
+            clockState.running = false;
+            renderClock();
+            return;
+        }
+
+        const now = Date.now();
+        const diff = Math.max(0, now - clockState.lastTick);
+        clockState.lastTick = now;
+
+        const turn = window.CHESSAI_CLOCK_TURN || "w";
+
+        if (turn === "w") {
+            clockState.w -= diff;
+
+            if (clockState.w <= 0) {
+                clockState.w = 0;
+                clockState.running = false;
+                clockState.gameOverByTime = true;
+
+                if (typeof isGameOver !== "undefined") isGameOver = true;
+                if (window.showMoveError) showMoveError("White lost on time.");
+            }
+        } else {
+            clockState.b -= diff;
+
+            if (clockState.b <= 0) {
+                clockState.b = 0;
+                clockState.running = false;
+                clockState.gameOverByTime = true;
+
+                if (typeof isGameOver !== "undefined") isGameOver = true;
+                if (window.showMoveError) showMoveError("Black lost on time.");
+            }
+        }
+
+        renderClock();
+    }, 250);
+
+    window.showPromotionPicker = function (piece3D, promotionMoves) {
+        let modal = document.getElementById("promotion-modal");
+
+        if (!modal) {
+            modal = document.createElement("div");
+            modal.id = "promotion-modal";
+            modal.innerHTML = `
+                <div id="promotion-box">
+                    <div id="promotion-title">CHOOSE PROMOTION</div>
+                    <div id="promotion-choices"></div>
+                </div>
+            `;
+            document.body.appendChild(modal);
+        }
+
+        const choices = document.getElementById("promotion-choices");
+        choices.innerHTML = "";
+
+        const labels = {
+            q: ["♛", "QUEEN"],
+            r: ["♜", "ROOK"],
+            b: ["♝", "BISHOP"],
+            n: ["♞", "KNIGHT"]
+        };
+
+        ["q", "r", "b", "n"].forEach(type => {
+            const move = promotionMoves.find(m => m.promotion === type);
+            if (!move) return;
+
+            const btn = document.createElement("button");
+            btn.className = "promo-btn";
+            btn.innerHTML = labels[type][0] + "<span>" + labels[type][1] + "</span>";
+
+            btn.onclick = function () {
+                modal.style.display = "none";
+                executeMove(piece3D, move);
+            };
+
+            choices.appendChild(btn);
+        });
+
+        modal.style.display = "flex";
+    };
+
+    window.maybeExecuteMoveWithPromotion = function (piece3D, move, target) {
+        const from = piece3D && piece3D.userData ? piece3D.userData.square : move.from;
+
+        const promotionMoves = validMoves.filter(m =>
+            m.from === from &&
+            m.to === target &&
+            m.promotion
+        );
+
+        if (promotionMoves.length > 1) {
+            window.showPromotionPicker(piece3D, promotionMoves);
+            return;
+        }
+
+        executeMove(piece3D, move);
+    };
+
+    function bootRulesClock() {
+        ensureClockPanel();
+        window.resetChessClock();
+
+        const oldResetGame = window.resetGame;
+
+        if (oldResetGame && !oldResetGame.__clockWrapped) {
+            const wrapped = async function () {
+                const result = await oldResetGame.apply(this, arguments);
+                setTimeout(window.resetChessClock, 150);
+                return result;
+            };
+
+            wrapped.__clockWrapped = true;
+            window.resetGame = wrapped;
+        }
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", bootRulesClock);
+    } else {
+        bootRulesClock();
+    }
+})();
+ /* FULL_CHESS_RULES_AND_CLOCK_SCRIPT_END */
+</script>
+
+
+<script>
+/* CLOCK_POSITION_START_FIX_SCRIPT */
+(function () {
+    if (window.CHESSAI_CLOCK_POSITION_FIX_READY) return;
+    window.CHESSAI_CLOCK_POSITION_FIX_READY = true;
+
+    function moveClockBelowReset() {
+        const clock = document.getElementById("chess-clock-panel");
+        const reset = document.getElementById("reset-btn");
+
+        if (!clock || !reset) return;
+
+        const rect = reset.getBoundingClientRect();
+        const safeGap = 10;
+        const top = Math.round(rect.bottom + safeGap);
+
+        clock.style.top = top + "px";
+    }
+
+    window.positionChessClockPanel = moveClockBelowReset;
+
+    window.addEventListener("resize", function () {
+        setTimeout(moveClockBelowReset, 100);
+    }, { passive: true });
+
+    window.addEventListener("orientationchange", function () {
+        setTimeout(moveClockBelowReset, 300);
+    }, { passive: true });
+
+    setTimeout(moveClockBelowReset, 300);
+    setTimeout(moveClockBelowReset, 1000);
+})();
+</script>
+
+
+<script>
+/* LOCAL_COACH_NO_FETCH_START */
+(function () {
+    if (window.CHESSAI_LOCAL_COACH_READY) return;
+    window.CHESSAI_LOCAL_COACH_READY = true;
+
+    const pieceValues = {
+        p: 100,
+        n: 320,
+        b: 330,
+        r: 500,
+        q: 900,
+        k: 0
+    };
+
+    function getChessCtor() {
+        return window.Chess || (typeof Chess !== "undefined" ? Chess : null);
+    }
+
+    function setText(id, value) {
+        const el = document.getElementById(id);
+        if (el) el.innerText = value || "";
+    }
+
+    function pieceName(type) {
+        return {
+            p: "pawn",
+            n: "knight",
+            b: "bishop",
+            r: "rook",
+            q: "queen",
+            k: "king"
+        }[type] || "piece";
+    }
+
+    function sideName(color) {
+        return color === "w" ? "White" : "Black";
+    }
+
+    function squareCenterBonus(square) {
+        if (!square || square.length < 2) return 0;
+
+        const file = square.charCodeAt(0) - 97;
+        const rank = Number(square[1]) - 1;
+
+        const df = Math.abs(3.5 - file);
+        const dr = Math.abs(3.5 - rank);
+
+        return Math.round(20 - ((df + dr) * 4));
+    }
+
+    function moveScore(move) {
+        let score = 0;
+
+        if (move.san && move.san.includes("#")) score += 100000;
+        if (move.san && move.san.includes("+")) score += 1200;
+        if (move.captured) score += 9000 + (pieceValues[move.captured] || 0) - (pieceValues[move.piece] || 0);
+        if (move.promotion) score += 8000;
+        if (move.flags && move.flags.includes("k")) score += 700;
+        if (move.flags && move.flags.includes("q")) score += 700;
+
+        if ((move.piece === "n" || move.piece === "b") && !["b1","g1","c1","f1","b8","g8","c8","f8"].includes(move.from)) {
+            score += 150;
+        }
+
+        score += squareCenterBonus(move.to);
+
+        return score;
+    }
+
+    function getMaterial(game) {
+        let white = 0;
+        let black = 0;
+
+        const board = game.board();
+
+        for (const row of board) {
+            for (const piece of row) {
+                if (!piece) continue;
+
+                const value = pieceValues[piece.type] || 0;
+
+                if (piece.color === "w") white += value;
+                else black += value;
+            }
+        }
+
+        return white - black;
+    }
+
+    function renderCoach(coach) {
+        const card = document.getElementById("coach-card");
+
+        if (card) {
+            card.classList.remove("best", "good", "mistake", "blunder", "whitecoach");
+            card.classList.add("beginnercoach");
+        }
+
+        setText("coach-label", coach.label);
+        setText("coach-title", coach.title);
+        setText("coach-message", coach.message);
+        setText("coach-best", coach.bottom);
+    }
+
+    function buildCoach() {
+        const ChessCtor = getChessCtor();
+
+        if (!ChessCtor) {
+            return {
+                label: "COACH",
+                title: "Coach loading",
+                message: "The chess rules engine is still loading.",
+                bottom: ""
+            };
+        }
+
+        let game;
+
+        try {
+            game = new ChessCtor(window.CHESSAI_LIVE_FEN || undefined);
+        } catch (e) {
+            game = new ChessCtor();
+        }
+
+        const turn = game.turn();
+        const side = sideName(turn);
+        const moves = game.moves({ verbose: true });
+        const material = getMaterial(game);
+
+        if (!moves.length) {
+            return {
+                label: "COACH",
+                title: "Game over",
+                message: "There are no legal moves left. Open Review if available or reset the match.",
+                bottom: "Material: " + (material > 0 ? "White +" + material : material < 0 ? "White " + material : "Equal")
+            };
+        }
+
+        moves.sort((a, b) => moveScore(b) - moveScore(a));
+        const best = moves[0];
+
+        let why = "";
+        let warning = "Beginner checklist: king safe, checks, captures, threats, then improve your weakest piece.";
+
+        if (game.in_check && game.in_check()) {
+            why = side + " is in check. Your first priority is to protect the king.";
+            warning = "Do not attack while your king is in check. Escape check first.";
+        } else if (best.san && best.san.includes("#")) {
+            why = "There is a checkmate move available. Play it immediately.";
+            warning = "Checkmate ends the game, so it is better than winning material.";
+        } else if (best.captured) {
+            why = side + " can capture a " + pieceName(best.captured) + ". This may win material or force a trade.";
+            warning = "After capturing, always ask: can the opponent recapture my piece?";
+        } else if (best.promotion) {
+            why = side + " can promote a pawn. Promotion is usually best as a queen.";
+            warning = "Queen is usually strongest, but knight promotion can be useful for check or fork.";
+        } else if (best.flags && (best.flags.includes("k") || best.flags.includes("q"))) {
+            why = side + " can castle. Castling protects the king and connects the rooks.";
+            warning = "Castle early when the center is opening.";
+        } else if (best.san && best.san.includes("+")) {
+            why = side + " can give check. Checks force the opponent to respond.";
+            warning = "A check is good only if it does not lose your queen, rook, or important piece.";
+        } else if (best.piece === "n" || best.piece === "b") {
+            why = side + " should develop the " + pieceName(best.piece) + ". Developed pieces control more squares.";
+            warning = "In the opening, develop knights and bishops before moving the queen too early.";
+        } else {
+            why = side + " has a solid improving move. Improve position and avoid hanging pieces.";
+        }
+
+        const moveText = best.from.toUpperCase() + best.to.toUpperCase();
+
+        return {
+            label: side.toUpperCase() + " COACH",
+            title: "Suggested: " + moveText + (best.san ? " (" + best.san + ")" : ""),
+            message:
+                "Why: " + why + "\n\n" +
+                "Plan: Move the " + pieceName(best.piece) + " from " + best.from.toUpperCase() + " to " + best.to.toUpperCase() + ".",
+            bottom:
+                "Warning: " + warning + "\n\n" +
+                "Material: " + (material > 0 ? "White +" + material : material < 0 ? "White " + material : "Equal")
+        };
+    }
+
+    window.loadWhiteCoach = function () {
+        try {
+            renderCoach(buildCoach());
+        } catch (e) {
+            renderCoach({
+                label: "COACH",
+                title: "Coach unavailable",
+                message: "The coach could not read the current board yet.",
+                bottom: ""
+            });
+        }
+    };
+
+    window.renderWhiteCoach = function () {
+        window.loadWhiteCoach();
+    };
+
+    setTimeout(window.loadWhiteCoach, 800);
+    setInterval(function () {
+        const sheet = document.getElementById("cleanMobileSheet");
+        const coachOpen = sheet && sheet.classList.contains("open");
+
+        if (coachOpen) {
+            window.loadWhiteCoach();
+        }
+    }, 1500);
+})();
+ /* LOCAL_COACH_NO_FETCH_END */
+</script>
+
+
+
+
+
+
+
+
+<script>
+/* CHESSAI_CLEAN_REVIEW_STATS_START */
+(function () {
+    if (window.CHESSAI_CLEAN_REVIEW_STATS_READY) return;
+    window.CHESSAI_CLEAN_REVIEW_STATS_READY = true;
+
+    const STATS_KEY = "chessai_local_stats_v1";
+
+    function loadStats() {
+        try {
+            const raw = localStorage.getItem(STATS_KEY);
+            const stats = raw ? JSON.parse(raw) : {};
+
+            return {
+                totalGames: stats.totalGames || 0,
+                wins: stats.wins || 0,
+                losses: stats.losses || 0,
+                draws: stats.draws || 0,
+                currentStreak: stats.currentStreak || 0,
+                bestStreak: stats.bestStreak || 0,
+                bestMoves: stats.bestMoves || 0,
+                goodMoves: stats.goodMoves || 0,
+                mistakes: stats.mistakes || 0,
+                blunders: stats.blunders || 0
+            };
+        } catch (e) {
+            return {
+                totalGames: 0,
+                wins: 0,
+                losses: 0,
+                draws: 0,
+                currentStreak: 0,
+                bestStreak: 0,
+                bestMoves: 0,
+                goodMoves: 0,
+                mistakes: 0,
+                blunders: 0
+            };
+        }
+    }
+
+    function tile(value, label) {
+        return '<div class="chessai-clean-stat-tile"><b>' + value + '</b><span>' + label + '</span></div>';
+    }
+
+    function ensureCleanStatsModal() {
+        if (document.getElementById("chessai-clean-stats-modal")) return;
+
+        const modal = document.createElement("div");
+        modal.id = "chessai-clean-stats-modal";
+        modal.className = "modal-overlay";
+        modal.innerHTML = `
+            <div class="modal-box" style="border-color: var(--primary);">
+                <h2>LOCAL STATS</h2>
+                <p id="chessai-clean-stats-summary">Stats saved on this device only.</p>
+                <div id="chessai-clean-stats-grid"></div>
+                <button id="chessai-clear-stats-btn" class="close-btn" type="button" style="border-color: rgba(255,77,77,0.55); color: #ffb3b3;">CLEAR STATS</button>
+                <button class="close-btn" type="button" style="margin-top: 8px;" onclick="closeModal('chessai-clean-stats-modal')">BACK TO GAME</button>
+            </div>
+        `;
+
+        document.body.appendChild(modal);
+
+        const clearBtn = document.getElementById("chessai-clear-stats-btn");
+        if (clearBtn) {
+            clearBtn.addEventListener("click", function () {
+                if (!confirm("Clear all local stats on this device?")) return;
+
+                localStorage.removeItem(STATS_KEY);
+                showCleanStats();
+
+                const mini = document.getElementById("mini-stats");
+                if (mini) mini.innerText = "Wins: 0 • Games: 0";
+            });
+        }
+    }
+
+    function showCleanStats() {
+        ensureCleanStatsModal();
+
+        const s = loadStats();
+        const winRate = s.totalGames > 0 ? Math.round((s.wins / s.totalGames) * 100) + "%" : "0%";
+
+        document.getElementById("chessai-clean-stats-summary").innerText =
+            "Offline progress saved on this device only.";
+
+        document.getElementById("chessai-clean-stats-grid").innerHTML =
+            tile(s.totalGames, "Games") +
+            tile(s.wins, "Wins") +
+            tile(s.losses, "Losses") +
+            tile(s.draws, "Draws") +
+            tile(winRate, "Win Rate") +
+            tile(s.currentStreak, "Current Streak") +
+            tile(s.bestStreak, "Best Streak") +
+            tile(s.blunders, "Blunders");
+
+        openModal("chessai-clean-stats-modal");
+    }
+
+    function updateMiniStats() {
+        const s = loadStats();
+        const mini = document.getElementById("mini-stats");
+        if (mini) mini.innerText = "Wins: " + s.wins + " • Games: " + s.totalGames + " • Streak: " + s.currentStreak;
+    }
+
+    function openMovesPanel() {
+        const movesBtn = document.getElementById("chessai-history-btn");
+        if (movesBtn) {
+            movesBtn.click();
+            return;
+        }
+
+        const resultBtn = document.getElementById("chessai-result-review-btn");
+        if (resultBtn) {
+            resultBtn.click();
+            return;
+        }
+
+        const msg = document.getElementById("move-error-msg");
+        if (msg) {
+            msg.innerText = "Moves panel is still loading. Open Tools, then tap Moves.";
+            openModal("move-error-modal");
+        }
+    }
+
+    function addCleanStatsButton() {
+        const panel = document.getElementById("chessai-polish-controls");
+        if (!panel || document.getElementById("chessai-clean-stats-btn")) return;
+
+        const btn = document.createElement("button");
+        btn.id = "chessai-clean-stats-btn";
+        btn.type = "button";
+        btn.innerText = "Stats";
+        btn.addEventListener("click", showCleanStats);
+
+        panel.appendChild(btn);
+    }
+
+    function cleanOldReviewStatsDom() {
+        const quick = document.getElementById("quick-actions");
+
+        if (quick) {
+            quick.innerHTML = "";
+            quick.style.display = "none";
+        }
+
+        const oldReview = document.getElementById("review-btn");
+        const oldStats = document.getElementById("stats-btn");
+
+        if (oldReview) oldReview.style.display = "none";
+        if (oldStats) oldStats.style.display = "none";
+
+        const oldReviewModal = document.getElementById("review-modal");
+        const oldStatsModal = document.getElementById("stats-modal");
+
+        if (oldReviewModal) oldReviewModal.style.display = "none";
+        if (oldStatsModal) oldStatsModal.style.display = "none";
+
+        const resultReviewBtn = document.getElementById("chessai-result-review-btn");
+        if (resultReviewBtn) resultReviewBtn.innerText = "MOVES / PGN";
+    }
+
+    // Override old fetch-based functions.
+    window.showReview = openMovesPanel;
+    window.showStats = showCleanStats;
+    window.refreshStatsMini = updateMiniStats;
+
+    // Stop old auto-review popups. The new result modal already handles game over.
+    window.handleGameOverUI = function () {};
+
+    function bootCleanLayer() {
+        ensureCleanStatsModal();
+        cleanOldReviewStatsDom();
+        addCleanStatsButton();
+        updateMiniStats();
+    }
+
+    if (document.readyState === "loading") {
+        document.addEventListener("DOMContentLoaded", bootCleanLayer);
+    } else {
+        bootCleanLayer();
+    }
+
+    // Clean again after the mobile sheet creates Tools/Coach pages.
+    let tries = 0;
+    const timer = setInterval(function () {
+        tries++;
+        bootCleanLayer();
+
+        if (tries > 20) clearInterval(timer);
+    }, 500);
+})();
+ /* CHESSAI_CLEAN_REVIEW_STATS_END */
+</script>
+
+
+
+
+
+<script>
+/* CHESSAI_STRONG_FINAL_AI_LAYER_START */
+(function () {
+    if (window.CHESSAI_STRONG_FINAL_AI_READY) return;
+    window.CHESSAI_STRONG_FINAL_AI_READY = true;
+
+    const STOCKFISH_PATH = "./vendor/stockfish/stockfish-18-lite-single.js";
+
+    let worker = null;
+    let reqId = 0;
+    const pending = new Map();
+
+    function ensureWorker() {
+        if (worker) return worker;
+
+        worker = new Worker("./ai-worker.js");
+
+        worker.onmessage = function (event) {
+            const data = event.data || {};
+            const item = pending.get(data.id);
+            if (!item) return;
+
+            clearTimeout(item.timer);
+            pending.delete(data.id);
+            item.resolve(data);
+        };
+
+        worker.onerror = function () {
+            for (const [, item] of pending) {
+                clearTimeout(item.timer);
+                item.resolve({ ok: false });
+            }
+
+            pending.clear();
+
+            try { worker.terminate(); } catch (e) {}
+            worker = null;
+        };
+
+        return worker;
+    }
+
+    function professorMove(game, difficulty) {
+        return new Promise(resolve => {
+            let w;
+
+            try {
+                w = ensureWorker();
+            } catch (e) {
+                resolve(null);
+                return;
+            }
+
+            const id = ++reqId;
+            const timeout = difficulty === "easy" ? 1800 : 3500;
+
+            const timer = setTimeout(function () {
+                pending.delete(id);
+                resolve(null);
+            }, timeout);
+
+            pending.set(id, { timer, resolve });
+
+            w.postMessage({
+                id,
+                fen: game.fen(),
+                difficulty
+            });
+        });
+    }
+
+    function legalMove(game, move) {
+        if (!move) return null;
+
+        const legal = game.moves({ verbose: true });
+
+        return legal.find(m => {
+            if (m.from !== move.from || m.to !== move.to) return false;
+            if (move.promotion) return (m.promotion || "q") === move.promotion;
+            return true;
+        }) || null;
+    }
+
+    function isCheckmate(game) {
+        if (typeof game.in_checkmate === "function") return game.in_checkmate();
+        if (typeof game.isCheckmate === "function") return game.isCheckmate();
+        return false;
+    }
+
+    function findMateInOne(game) {
+        const legal = game.moves({ verbose: true });
+
+        for (const move of legal) {
+            const made = game.move({
+                from: move.from,
+                to: move.to,
+                promotion: move.promotion || "q"
+            });
+
+            if (!made) continue;
+
+            const mate = isCheckmate(game);
+            game.undo();
+
+            if (mate) return move;
+        }
+
+        return null;
+    }
+
+    function waitLine(engine, predicate, timeoutMs) {
+        return new Promise((resolve, reject) => {
+            let done = false;
+
+            const timer = setTimeout(function () {
+                if (done) return;
+                done = true;
+                reject(new Error("Stockfish timeout"));
+            }, timeoutMs);
+
+            engine.onmessage = function (event) {
+                const line = typeof event.data === "string" ? event.data : String(event.data || "");
+
+                if (predicate(line)) {
+                    if (done) return;
+                    done = true;
+                    clearTimeout(timer);
+                    resolve(line);
+                }
+            };
+
+            engine.onerror = function (error) {
+                if (done) return;
+                done = true;
+                clearTimeout(timer);
+                reject(error);
+            };
+        });
+    }
+
+    function getTimeControlValue() {
+        const select = document.getElementById("time-control-select");
+        return (select && select.value) || localStorage.getItem("chessai_time_control_v1") || "off";
+    }
+
+    function getTimeCategory() {
+        const value = String(getTimeControlValue()).toLowerCase();
+
+        if (value.includes("bullet") || value.includes("1+0") || value.includes("2+1")) return "bullet";
+        if (value.includes("blitz") || value.includes("3+2") || value.includes("5+0")) return "blitz";
+        if (value.includes("rapid") || value.includes("10") || value.includes("15")) return "rapid";
+        if (value.includes("classical") || value.includes("30")) return "classical";
+
+        return "off";
+    }
+
+    function parseClockMs(text) {
+        text = String(text || "").trim();
+        if (!text || text === "--:--") return null;
+
+        const parts = text.split(":").map(Number);
+        if (parts.some(Number.isNaN)) return null;
+
+        if (parts.length === 2) return ((parts[0] * 60) + parts[1]) * 1000;
+        if (parts.length === 3) return ((parts[0] * 3600) + (parts[1] * 60) + parts[2]) * 1000;
+
+        return null;
+    }
+
+    function blackTimeLeftMs() {
+        const el = document.getElementById("black-clock-time");
+        return parseClockMs(el ? el.innerText : "");
+    }
+
+    function stockfishThinkMs() {
+        const category = getTimeCategory();
+        const left = blackTimeLeftMs();
+
+        if (category === "bullet") {
+            if (left !== null && left <= 3000) return 120;
+            if (left !== null && left <= 10000) return 220;
+            return 420;
+        }
+
+        if (category === "blitz") {
+            if (left !== null && left <= 6000) return 180;
+            if (left !== null && left <= 15000) return 420;
+            return 850;
+        }
+
+        if (category === "rapid") return 1600;
+        if (category === "classical") return 2600;
+
+        return 2600;
+    }
+
+    async function stockfishMove(game) {
+        let engine = null;
+        const movetime = stockfishThinkMs();
+
+        try {
+            engine = new Worker(STOCKFISH_PATH);
+
+            engine.postMessage("uci");
+            await waitLine(engine, line => line === "uciok", 3500);
+
+            engine.postMessage("setoption name Threads value 1");
+            engine.postMessage("setoption name Hash value 16");
+            engine.postMessage("setoption name Skill Level value 20");
+            engine.postMessage("setoption name UCI_LimitStrength value false");
+
+            engine.postMessage("isready");
+            await waitLine(engine, line => line === "readyok", 3500);
+
+            engine.postMessage("position fen " + game.fen());
+            engine.postMessage("go movetime " + movetime);
+
+            const bestLine = await waitLine(
+                engine,
+                line => line.startsWith("bestmove "),
+                movetime + 1800
+            );
+
+            try { engine.terminate(); } catch (e) {}
+
+            const uci = bestLine.split(/\s+/)[1];
+
+            if (!uci || uci === "(none)") return null;
+
+            const move = legalMove(game, {
+                from: uci.slice(0, 2),
+                to: uci.slice(2, 4),
+                promotion: uci.length >= 5 ? uci.slice(4, 5) : ""
+            });
+
+            if (move) {
+                window.CHESSAI_LAST_ENGINE = "Stockfish 20 " + movetime + "ms";
+            }
+
+            return move;
+        } catch (e) {
+            try { if (engine) engine.terminate(); } catch (_) {}
+            console.warn("Stockfish failed, using strong worker fallback:", e);
+            return null;
+        }
+    }
+
+    function emergencyMove(game) {
+        const legal = game.moves({ verbose: true });
+        if (!legal.length) return null;
+
+        const values = { p: 100, n: 320, b: 330, r: 500, q: 900, k: 0 };
+
+        function score(m) {
+            let s = 0;
+            if (m.san && m.san.includes("#")) s += 10000000;
+            if (m.san && m.san.includes("+")) s += 1200;
+            if (m.captured) s += 3000 + (values[m.captured] || 0) * 5;
+            if (m.promotion) s += 8000 + (values[m.promotion] || 0);
+            if (m.flags && (m.flags.includes("k") || m.flags.includes("q"))) s += 600;
+            if (m.piece === "n" || m.piece === "b") s += 150;
+            return s;
+        }
+
+        legal.sort((a, b) => score(b) - score(a));
+        return legal[0];
+    }
+
+    window.getHumanAiDelayMs = function () {
+        return 0;
+    };
+
+    window.waitHumanAiMoveDelay = async function () {
+        const el = document.getElementById("turn-indicator");
+        if (el) {
+            el.innerText = "BLACK IS THINKING...";
+            el.className = "turn-b";
+        }
+    };
+
+    window.chooseFrontendAiMove = async function (game, difficulty) {
+        difficulty = String(difficulty || "medium").toLowerCase();
+
+        const mate = findMateInOne(game);
+        if (mate) {
+            window.CHESSAI_LAST_ENGINE = "Forced mate";
+            return mate;
+        }
+
+        if (difficulty === "hard") {
+            const sf = await stockfishMove(game);
+            if (sf) return sf;
+
+            const fb = await professorMove(game, "medium");
+            const legalFb = fb && fb.ok ? legalMove(game, fb.move) : null;
+
+            if (legalFb) {
+                window.CHESSAI_LAST_ENGINE = "Medium fallback";
+                return legalFb;
+            }
+
+            window.CHESSAI_LAST_ENGINE = "Emergency fallback";
+            return emergencyMove(game);
+        }
+
+        const result = await professorMove(game, difficulty);
+        const legal = result && result.ok ? legalMove(game, result.move) : null;
+
+        if (legal) {
+            window.CHESSAI_LAST_ENGINE = difficulty === "easy" ? "Easy Search 500+" : "Medium Search 900+";
+            return legal;
+        }
+
+        window.CHESSAI_LAST_ENGINE = "Emergency fallback";
+        return emergencyMove(game);
+    };
+})();
+ /* CHESSAI_STRONG_FINAL_AI_LAYER_END */
+</script>
+
+</body>
+</html>

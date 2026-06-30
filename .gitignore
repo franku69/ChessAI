@@ -1,11 +1,43 @@
-﻿node_modules/
-.Rhistory
-.RData
-.env
-*.log
-.DS_Store
+﻿# dependencies
+node_modules/
 
-# Android release signing secrets
-release/
-android/key.properties
+# Capacitor / Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/app/release/
+android/app/debug/
+android/local.properties
+
+# Java / Gradle
+.gradle/
+build/
+
+# APK / AAB outputs
+*.apk
+*.aab
+
+# signing keys - DO NOT UPLOAD
 *.jks
+*.keystore
+key.properties
+android/key.properties
+release/
+android/release/
+
+# logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# large Stockfish runtime files
+public/vendor/stockfish/*.wasm
+public/vendor/stockfish/*.nnue
+public/vendor/stockfish/*.data
+

@@ -1014,6 +1014,294 @@ function minimax(game, depth, alpha, beta, deadline, budget) {
         };
     }
     /* SMART_BEGINNER_COACH_END */
+    /* STOCKFISH_HARD_MODE_START */
+    const STOCKFISH_WORKER_PATH = "./vendor/stockfish/stockfish-18-lite-single.js";
+    let stockfishWorker = null;
+    let stockfishReadyPromise = null;
+    let stockfishListeners = [];
+    let stockfishFailedUntil = 0;
+
+    function stockfishLine(data) {
+        if (typeof data === "string") return data;
+        if (data && typeof data.data === "string") return data.data;
+        return String(data || "");
+    }
+
+    function stockfishPost(command) {
+        if (!stockfishWorker) return;
+        stockfishWorker.postMessage(command);
+    }
+
+    
+function stockfishWaitFor(predicate, timeoutMs) {
+        return new Promise((resolve, reject) => {
+            let finished = false;
+
+            const listener = {
+                predicate,
+                resolve: line => {
+                    if (finished) return;
+                    finished = true;
+                    clearTimeout(timer);
+                    stockfishListeners = stockfishListeners.filter(x => x !== listener);
+                    resolve(line);
+                }
+            };
+
+            const timer = setTimeout(() => {
+                if (finished) return;
+                finished = true;
+                stockfishListeners = stockfishListeners.filter(x => x !== listener);
+                reject(new Error("Stockfish timeout after " + timeoutMs + "ms"));
+            }, timeoutMs);
+
+            stockfishListeners.push(listener);
+        });
+    }
+
+    
+function ensureStockfishWorker() {
+        if (Date.now() < stockfishFailedUntil) {
+            return Promise.reject(new Error("Stockfish is cooling down after failed load."));
+        }
+
+        if (stockfishReadyPromise) return stockfishReadyPromise;
+
+        stockfishReadyPromise = new Promise(async (resolve, reject) => {
+            try {
+                stockfishListeners = [];
+
+                if (stockfishWorker) {
+                    try { stockfishWorker.terminate(); } catch (e) {}
+                    stockfishWorker = null;
+                }
+
+                stockfishWorker = new Worker(STOCKFISH_WORKER_PATH);
+
+                stockfishWorker.onmessage = event => {
+                    const line = stockfishLine(event.data);
+
+                    const listeners = stockfishListeners.slice();
+                    for (const listener of listeners) {
+                        try {
+                            if (listener.predicate(line)) {
+                                listener.resolve(line);
+                            }
+                        } catch (e) {}
+                    }
+                };
+
+                stockfishWorker.onerror = error => {
+                    console.warn("Stockfish worker error:", error);
+
+                    try { stockfishWorker.terminate(); } catch (e) {}
+
+                    stockfishWorker = null;
+                    stockfishReadyPromise = null;
+                    stockfishFailedUntil = Date.now() + 15000;
+
+                    reject(error);
+                };
+
+                stockfishPost("uci");
+                await stockfishWaitFor(line => line === "uciok", 2500);
+
+                stockfishPost("setoption name Threads value 1");
+                stockfishPost("setoption name Hash value 8");
+                stockfishPost("setoption name Skill Level value 12");
+
+                stockfishPost("isready");
+                await stockfishWaitFor(line => line === "readyok", 2500);
+
+                resolve(stockfishWorker);
+            } catch (e) {
+                console.warn("Stockfish failed to load, fallback will be used:", e);
+
+                try {
+                    if (stockfishWorker) stockfishWorker.terminate();
+                } catch (err) {}
+
+                stockfishWorker = null;
+                stockfishReadyPromise = null;
+                stockfishFailedUntil = Date.now() + 15000;
+
+                reject(e);
+            }
+        });
+
+        return stockfishReadyPromise;
+    }
+
+    function uciToLegalMove(game, uci) {
+        if (!uci || uci.length < 4) return null;
+
+        const from = uci.slice(0, 2);
+        const to = uci.slice(2, 4);
+        const promotion = uci.length >= 5 ? uci.slice(4, 5) : "";
+
+        const legal = game.moves({ verbose: true });
+
+        return legal.find(m => {
+            if (m.from !== from || m.to !== to) return false;
+            if (!promotion) return true;
+            return (m.promotion || "q") === promotion;
+        }) || null;
+    }
+
+    async 
+async function chooseStockfishMove(game, movetimeMs) {
+        const safeMoveTime = Math.max(250, Math.min(Number(movetimeMs) || 450, 550));
+
+        try {
+            await ensureStockfishWorker();
+
+            stockfishPost("position fen " + game.fen());
+            stockfishPost("go movetime " + safeMoveTime);
+
+            const bestLine = await stockfishWaitFor(
+                line => line.startsWith("bestmove "),
+                safeMoveTime + 1200
+            );
+
+            const uci = bestLine.split(/\s+/)[1];
+            const move = uciToLegalMove(game, uci);
+
+            if (!move) {
+                console.warn("Stockfish returned illegal/unknown move:", bestLine);
+                return null;
+            }
+
+            return move;
+        } catch (e) {
+            console.warn("Stockfish hard mode failed fast, fallback used:", e);
+            return null;
+        }
+    }
+
+    async 
+
+
+async function chooseAiMoveAsync(game, difficulty) {
+        const result = await chooseAiMoveInWorker(game, difficulty);
+        const workerMove = result && result.ok ? aiWorkerMoveToLegal(game, result.move) : null;
+
+        if (workerMove) {
+            return workerMove;
+        }
+
+        // Fast fallback only. Do not run heavy minimax on the main UI thread.
+        return chooseFastNoFreezeFallback(game);
+    }
+    /* STOCKFISH_HARD_MODE_END */
+    /* BACKGROUND_AI_WORKER_START */
+    const CHESSAI_AI_WORKER_PATH = "./ai-worker.js";
+    let chessAiWorker = null;
+    let chessAiWorkerId = 0;
+    const chessAiPending = new Map();
+
+    function ensureChessAiWorker() {
+        if (chessAiWorker) return chessAiWorker;
+
+        chessAiWorker = new Worker(CHESSAI_AI_WORKER_PATH);
+
+        chessAiWorker.onmessage = event => {
+            const data = event.data || {};
+            const pending = chessAiPending.get(data.id);
+
+            if (!pending) return;
+
+            clearTimeout(pending.timer);
+            chessAiPending.delete(data.id);
+
+            pending.resolve(data);
+        };
+
+        chessAiWorker.onerror = error => {
+            console.warn("AI worker error:", error);
+
+            for (const [, pending] of chessAiPending) {
+                clearTimeout(pending.timer);
+                pending.resolve({
+                    ok: false,
+                    error: "AI worker crashed"
+                });
+            }
+
+            chessAiPending.clear();
+
+            try {
+                chessAiWorker.terminate();
+            } catch (e) {}
+
+            chessAiWorker = null;
+        };
+
+        return chessAiWorker;
+    }
+
+    function aiWorkerMoveToLegal(game, move) {
+        if (!move) return null;
+
+        const legal = game.moves({ verbose: true });
+
+        return legal.find(m => {
+            if (m.from !== move.from || m.to !== move.to) return false;
+
+            if (move.promotion) {
+                return (m.promotion || "q") === move.promotion;
+            }
+
+            return true;
+        }) || null;
+    }
+
+    function chooseFastNoFreezeFallback(game) {
+        const legal = game.moves({ verbose: true });
+        if (!legal.length) return null;
+
+        const captures = legal
+            .filter(m => m.captured)
+            .sort((a, b) => pieceValue(b.captured) - pieceValue(a.captured));
+
+        if (captures.length) return captures[0];
+
+        return legal[Math.floor(Math.random() * legal.length)];
+    }
+
+    function chooseAiMoveInWorker(game, difficulty) {
+        return new Promise(resolve => {
+            let worker;
+
+            try {
+                worker = ensureChessAiWorker();
+            } catch (e) {
+                resolve(null);
+                return;
+            }
+
+            const id = ++chessAiWorkerId;
+            const timeoutMs = difficulty === "hard" ? 1800 : difficulty === "medium" ? 900 : 500;
+
+            const timer = setTimeout(() => {
+                chessAiPending.delete(id);
+                resolve(null);
+            }, timeoutMs);
+
+            chessAiPending.set(id, {
+                timer,
+                resolve
+            });
+
+            worker.postMessage({
+                id,
+                fen: game.fen(),
+                difficulty
+            });
+        });
+    }
+    /* BACKGROUND_AI_WORKER_END */
+
+
 
 
 
@@ -1086,7 +1374,7 @@ function minimax(game, depth, alpha, beta, deadline, budget) {
         let aiMove = null;
 
         if (mode !== "twoplayer" && !isGameOver(game)) {
-            const aiChoice = chooseAiMove(game, difficulty);
+            const aiChoice = await chooseAiMoveAsync(game, difficulty);
 
             if (aiChoice) {
                 aiMove = game.move({
